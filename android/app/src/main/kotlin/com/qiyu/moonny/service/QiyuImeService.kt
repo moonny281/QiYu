@@ -26,7 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import uniffi.ime_ffi.FfiInputMode
-import uniffi.ime_ffi.ImeError
+import uniffi.ime_ffi.ImeException
 import uniffi.ime_ffi.QiyuRustEngine
 import uniffi.ime_ffi.generateFreshDek
 import java.io.File
@@ -203,8 +203,10 @@ class QiyuImeService : InputMethodService() {
                 }
             }
             KeyAction.BACKSPACE -> {
-                val out = safeEngineCall { it.backspace(nowSec) }
-                if (out == null || out.preedit.isEmpty()) {
+                val hadPreedit = hasActivePreedit
+                if (hadPreedit) {
+                    safeEngineCall { it.backspace(nowSec) }
+                } else {
                     editorBridge.deleteOneOrUndoCommit(currentInputConnection)
                 }
             }
@@ -261,7 +263,7 @@ class QiyuImeService : InputMethodService() {
             hasActivePreedit = out.preedit.isNotEmpty()
             candidateBar.render(out.preedit, out.candidates.map { it.text }, incognitoMode)
             out
-        } catch (_: ImeError) {
+        } catch (_: ImeException) {
             // Crash degradation: switch to Passthrough Keyboard and rebuild via Watchdog
             passthroughMode = true
             rustEngine = null
