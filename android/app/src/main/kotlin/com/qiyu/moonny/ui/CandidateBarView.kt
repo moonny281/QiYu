@@ -8,11 +8,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.qiyu.moonny.theme.CompiledTheme
 
-/**
- * Displays:
- * 1. Independent Preedit Strip (avoids ComposingText bugs in WeChat / WebViews).
- * 2. Scrollable Candidate Row with tap-to-commit and long-press-to-delete/unpin.
- */
 class CandidateBarView(context: Context, private var theme: CompiledTheme) : LinearLayout(context) {
     interface Listener {
         fun onCandidateClick(index: Int)
@@ -21,15 +16,18 @@ class CandidateBarView(context: Context, private var theme: CompiledTheme) : Lin
 
     var listener: Listener? = null
 
+    private val density = context.resources.displayMetrics.density
+
     private val preeditView = TextView(context).apply {
         textSize = 12f
-        setPadding(24, 4, 24, 2)
+        setPadding((12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), 0)
         visibility = GONE
     }
 
     private val candidateRow = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = (42 * density).toInt()
     }
 
     private val scrollView = HorizontalScrollView(context).apply {
@@ -39,6 +37,7 @@ class CandidateBarView(context: Context, private var theme: CompiledTheme) : Lin
 
     init {
         orientation = VERTICAL
+        minimumHeight = (42 * density).toInt()
         addView(preeditView)
         addView(scrollView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         applyTheme(theme)
@@ -66,7 +65,7 @@ class CandidateBarView(context: Context, private var theme: CompiledTheme) : Lin
                 textSize = 17f
                 typeface = if (idx == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(theme.keyText)
-                setPadding(28, 16, 28, 16)
+                setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
                 setOnClickListener { listener?.onCandidateClick(idx) }
                 setOnLongClickListener {
                     listener?.onCandidateLongClick(idx)
@@ -75,5 +74,6 @@ class CandidateBarView(context: Context, private var theme: CompiledTheme) : Lin
             }
             candidateRow.addView(tv)
         }
+        scrollView.scrollTo(0, 0)
     }
 }

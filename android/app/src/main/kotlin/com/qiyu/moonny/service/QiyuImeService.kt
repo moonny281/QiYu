@@ -31,12 +31,6 @@ import uniffi.ime_ffi.QiyuRustEngine
 import uniffi.ime_ffi.generateFreshDek
 import java.io.File
 
-/**
- * Qiyu IME Service:
- * - Zero-network, Direct Boot aware.
- * - Dedicated Rust Actor engine with crash-degradation to Passthrough Keyboard + Watchdog rebuild.
- * - Full onUpdateSelection reset, password incognito isolation, and Android 11+ Inline Autofill hook.
- */
 class QiyuImeService : InputMethodService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -46,7 +40,9 @@ class QiyuImeService : InputMethodService() {
     private lateinit var candidateBar: CandidateBarView
     private lateinit var keyboardView: KeyboardCanvasView
 
+    @Volatile
     private var rustEngine: QiyuRustEngine? = null
+    @Volatile
     private var passthroughMode = false
     private var crashCount = 0
 
@@ -70,18 +66,20 @@ class QiyuImeService : InputMethodService() {
                 val userManager = getSystemService(UserManager::class.java)
                 val isUnlocked = userManager?.isUserUnlocked ?: true
 
+                // Isolate Keystore errors so Chinese decoding ALWAYS works even if StrongBox/Keystore fails
                 val (dbPath, dekBytes) = if (isUnlocked) {
-                    val vault = KeystoreVault(this@QiyuImeService)
-                    val dek = if (vault.hasWrappedDek()) {
-                        vault.unwrapDek()
-                    } else {
-                        val fresh = generateFreshDek()
-                        vault.wrapAndStoreDek(fresh)
-                        fresh
-                    }
-                    File(filesDir, "user_habit.redb").absolutePath to dek
+                    runCatching {
+                        val vault = KeystoreVault(this@QiyuImeService)
+                        val dek = if (vault.hasWrappedDek()) {
+                            vault.unwrapDek()
+                        } else {
+                            val fresh = generateFreshDek()
+                            vault.wrapAndStoreDek(fresh)
+                            fresh
+                        }
+                        File(filesDir, "user_habit.redb").absolutePath to dek
+                    }.getOrElse { null to null }
                 } else {
-                    // Direct Boot: static read-only dictionaries only, no encrypted user DB yet
                     null to null
                 }
 
@@ -157,7 +155,6 @@ class QiyuImeService : InputMethodService() {
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        // Reset Rust composition buffer whenever host app moves cursor externally.
         if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
             editorBridge.clearUndoState()
             safeEngineCall { it.resetComposition() }
@@ -183,7 +180,6 @@ class QiyuImeService : InputMethodService() {
     }
 
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
-        // Hook for Android 11+ Autofill inline suggestions strip
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     }
 
@@ -240,9 +236,17 @@ class QiyuImeService : InputMethodService() {
                 }
             }
             KeyAction.ENTER -> {
-                editorBridge.commitText(currentInputConnection, "\n")
+                if (hasActivePreedit && !passthroughMode) {
+                    // Commit raw preedit or top candidate on Enter when composing
+                    handleSelectCandidate(0)
+                } else {
+                    editorBridge.commitText(currentInputConnection, "\n")
+                }
             }
             KeyAction.PUNCTUATION -> {
+                if (hasActivePreedit && !passthroughMode) {
+                    handleSelectCandidate(0)
+                }
                 editorBridge.commitText(currentInputConnection, spec.output)
             }
         }
@@ -264,7 +268,6 @@ class QiyuImeService : InputMethodService() {
             candidateBar.render(out.preedit, out.candidates.map { it.text }, incognitoMode)
             out
         } catch (_: ImeException) {
-            // Crash degradation: switch to Passthrough Keyboard and rebuild via Watchdog
             passthroughMode = true
             rustEngine = null
             if (crashCount < 3) {

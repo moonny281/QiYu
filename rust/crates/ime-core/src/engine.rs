@@ -21,6 +21,7 @@ pub struct Candidate {
     pub id: u32,
     pub text: String,
     pub pinyin: String,
+    pub consumed_len: usize,
     pub is_user_word: bool,
 }
 
@@ -32,7 +33,7 @@ pub struct EngineOutput {
     pub next_key_hints: Vec<u8>,
 }
 
-/// Core IME state machine. Owned exclusively by a single dedicated Actor thread (no locks needed).
+/// Core IME state machine owned exclusively by a single dedicated Actor thread.
 pub struct CoreEngine {
     static_dicts: Vec<MappedDict>,
     dict_dir: PathBuf,
@@ -135,7 +136,7 @@ impl CoreEngine {
         let Some(chosen) = self.last_candidates.get(index).cloned() else {
             return EngineOutput::default();
         };
-        if !self.incognito && self.mode == InputMode::Chinese {
+        if !self.incognito && self.mode == InputMode::Chinese && !chosen.pinyin.is_empty() {
             self.habits.record_selection(
                 &chosen.pinyin,
                 &chosen.text,
@@ -144,6 +145,17 @@ impl CoreEngine {
             );
         }
         self.last_committed_word = Some(chosen.text.clone());
+
+        // Support partial commit: if the chosen candidate only covered a prefix of the buffer,
+        // keep the remaining pinyin in buffer and immediately re-decode it!
+        let drain_len = chosen.consumed_len.min(self.buffer.len());
+        if drain_len > 0 && drain_len < self.buffer.len() {
+            self.buffer.drain(..drain_len);
+            let mut next_out = self.recompute_candidates(unix_secs);
+            next_out.commit_text = Some(chosen.text);
+            return next_out;
+        }
+
         self.buffer.clear();
         self.last_candidates.clear();
 
@@ -158,6 +170,7 @@ impl CoreEngine {
                     id: i as u32,
                     text: w,
                     pinyin: String::new(),
+                    consumed_len: 0,
                     is_user_word: true,
                 })
                 .collect()
@@ -203,6 +216,57 @@ impl CoreEngine {
         Ok(())
     }
 
+    /// Greedy longest-match sentence composer across syllables (e.g. "wo'xiang'chi'fan" -> "我想吃饭").
+    fn compose_sentence(&self, segs: &[String]) -> Option<String> {
+        if segs.len() < 2 || self.static_dicts.is_empty() {
+            return None;
+        }
+        let mut sentence = String::new();
+        let mut i = 0;
+        let mut matched_any = false;
+        while i < segs.len() {
+            let mut found = None;
+            let max_span = (segs.len() - i).min(5);
+            for span in (1..=max_span).rev() {
+                let key = segs[i..i + span].join("'");
+                for dict in &self.static_dicts {
+                    if let Some(top) = dict.lookup_full(&key, 1).into_iter().next() {
+                        found = Some((span, top.word));
+                        break;
+                    }
+                }
+                if found.is_some() {
+                    break;
+                }
+            }
+            if let Some((span, w)) = found {
+                sentence.push_str(&w);
+                matched_any = true;
+                i += span;
+            } else {
+                // Stop if trailing incomplete syllable has no exact match yet
+                let prefix = &segs[i];
+                let mut pref_word = None;
+                for dict in &self.static_dicts {
+                    if let Some(top) = dict.lookup_full_prefix(prefix, 3, 1).into_iter().next() {
+                        pref_word = Some(top.word);
+                        break;
+                    }
+                }
+                if let Some(w) = pref_word {
+                    sentence.push_str(&w);
+                    matched_any = true;
+                }
+                break;
+            }
+        }
+        if matched_any && !sentence.is_empty() {
+            Some(sentence)
+        } else {
+            None
+        }
+    }
+
     fn recompute_candidates(&mut self, unix_secs: i64) -> EngineOutput {
         if self.mode == InputMode::English {
             let mut list = vec![self.buffer.clone()];
@@ -211,6 +275,7 @@ impl CoreEngine {
                     list.push(w);
                 }
             }
+            let buf_len = self.buffer.len();
             let cands: Vec<Candidate> = list
                 .into_iter()
                 .enumerate()
@@ -218,6 +283,7 @@ impl CoreEngine {
                     id: i as u32,
                     text: w,
                     pinyin: self.buffer.clone(),
+                    consumed_len: buf_len,
                     is_user_word: false,
                 })
                 .collect();
@@ -233,43 +299,85 @@ impl CoreEngine {
         let segs = segment_pinyin(&self.buffer);
         let preedit = segs.join("'");
         let today = coarsen_to_day(unix_secs);
-        let mut scored: Vec<(String, f32)> = Vec::new();
+        let full_len = self.buffer.len();
 
+        // Tuple: (word, pinyin_key, consumed_len, score)
+        let mut scored: Vec<(String, String, usize, f32)> = Vec::new();
+
+        // 1. Exact full-pinyin match (highest priority)
         for dict in &self.static_dicts {
-            for c in dict.lookup_full(&preedit, 16) {
+            for c in dict.lookup_full(&preedit, 20) {
                 let boost = self.habits.habit_boost(&preedit, &c.word, today);
-                scored.push((c.word, (c.weight as f32) * 0.01 + boost));
+                scored.push((c.word, preedit.clone(), full_len, 1000.0 + (c.weight as f32) * 0.02 + boost * 20.0));
             }
-            if segs.len() >= 2 && segs.iter().all(|s| s.len() == 1) {
+        }
+
+        // 2. Composed multi-syllable sentence candidate
+        if let Some(sent) = self.compose_sentence(&segs) {
+            if !scored.iter().any(|x| x.0 == sent) {
+                scored.push((sent, preedit.clone(), full_len, 950.0));
+            }
+        }
+
+        // 3. Abbr-pinyin match (e.g. "zg" -> "中国", "qysrf" -> "栖语输入法")
+        if segs.len() >= 2 && segs.iter().all(|s| s.len() == 1) {
+            for dict in &self.static_dicts {
                 for c in dict.lookup_abbr(&self.buffer, 12) {
                     let boost = self.habits.habit_boost(&self.buffer, &c.word, today);
-                    scored.push((c.word, (c.weight as f32) * 0.008 + boost));
+                    scored.push((c.word, self.buffer.clone(), full_len, 800.0 + (c.weight as f32) * 0.015 + boost * 15.0));
                 }
             }
         }
 
-        // Built-in fallback so brand-name & basic demo words work even before external dict import.
-        if scored.is_empty() {
-            match preedit.as_str() {
-                "qi'yu" => scored.push(("栖语".into(), 10.0)),
-                "ni'hao" => scored.push(("你好".into(), 10.0)),
-                "zhong'guo" => scored.push(("中国".into(), 10.0)),
-                "shu'ru'fa" => scored.push(("输入法".into(), 10.0)),
-                _ => scored.push((self.buffer.clone(), 0.0)),
+        // 4. Prefix match over full FST (handles partial syllables like "zh", "zhon", "nih")
+        if scored.len() < 12 {
+            for dict in &self.static_dicts {
+                for c in dict.lookup_full_prefix(&preedit, 10, 4) {
+                    scored.push((c.word, preedit.clone(), full_len, 600.0 + (c.weight as f32) * 0.01));
+                }
             }
         }
 
-        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-        scored.dedup_by(|a, b| a.0 == b.0);
+        // 5. Partial prefix-syllable candidates (for step-by-step selection on long input)
+        if segs.len() >= 2 {
+            let mut prefix_len = full_len;
+            for end in (1..segs.len()).rev() {
+                prefix_len -= segs[end].len();
+                let sub_py = segs[..end].join("'");
+                for dict in &self.static_dicts {
+                    for c in dict.lookup_full(&sub_py, 8) {
+                        let boost = self.habits.habit_boost(&sub_py, &c.word, today);
+                        scored.push((c.word, sub_py.clone(), prefix_len, 400.0 + (end as f32) * 25.0 + (c.weight as f32) * 0.01 + boost * 10.0));
+                    }
+                }
+                if scored.len() >= 24 {
+                    break;
+                }
+            }
+        }
 
-        let cands: Vec<Candidate> = scored
+        // 6. Always append raw buffer as fallback option
+        scored.push((self.buffer.clone(), self.buffer.clone(), full_len, -100.0));
+
+        scored.sort_by(|a, b| b.3.total_cmp(&a.3));
+        let mut deduped: Vec<(String, String, usize)> = Vec::new();
+        for (w, py, clen, _) in scored {
+            if !deduped.iter().any(|x| x.0 == w) {
+                deduped.push((w, py, clen));
+                if deduped.len() >= 18 {
+                    break;
+                }
+            }
+        }
+
+        let cands: Vec<Candidate> = deduped
             .into_iter()
-            .take(12)
             .enumerate()
-            .map(|(i, (w, _))| Candidate {
+            .map(|(i, (w, py, clen))| Candidate {
                 id: i as u32,
                 text: w,
-                pinyin: preedit.clone(),
+                pinyin: py,
+                consumed_len: clen,
                 is_user_word: false,
             })
             .collect();

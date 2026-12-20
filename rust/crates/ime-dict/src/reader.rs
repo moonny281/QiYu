@@ -1,7 +1,8 @@
 use std::fs::File;
 use std::path::Path;
 
-use fst::Map;
+use fst::automaton::Str;
+use fst::{Automaton, IntoStreamer, Map, Streamer};
 use memmap2::Mmap;
 
 use crate::format::DictHeader;
@@ -18,7 +19,6 @@ impl MappedDict {
         let mmap = unsafe { Mmap::map(&file)? };
         let header = DictHeader::parse(&mmap).ok_or(DictError::InvalidFormat)?;
 
-        // Warm up FST hot pages to prevent first-keystroke page-fault jitter.
         #[cfg(unix)]
         unsafe {
             let warm_len = (header.posting_offset as usize).min(mmap.len());
@@ -52,6 +52,28 @@ impl MappedDict {
             Some(off) => self.read_posting(off as usize, limit),
             None => Vec::new(),
         }
+    }
+
+    /// Prefix search over the full-pinyin FST (e.g. "zhon" -> "zhong", "zhong'guo").
+    pub fn lookup_full_prefix(&self, prefix: &str, max_keys: usize, per_key_limit: usize) -> Vec<DictCandidate> {
+        if prefix.is_empty() {
+            return Vec::new();
+        }
+        let Ok(fst) = self.full_fst() else {
+            return Vec::new();
+        };
+        let aut = Str::new(prefix).starts_with();
+        let mut stream = fst.search(aut).into_stream();
+        let mut out = Vec::new();
+        let mut seen_keys = 0;
+        while let Some((_k, off)) = stream.next() {
+            out.extend(self.read_posting(off as usize, per_key_limit));
+            seen_keys += 1;
+            if seen_keys >= max_keys {
+                break;
+            }
+        }
+        out
     }
 
     pub fn lookup_abbr(&self, abbr: &str, limit: usize) -> Vec<DictCandidate> {
