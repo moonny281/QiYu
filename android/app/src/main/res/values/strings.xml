@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">栖语输入法</string>
+    <string name="settings_title">栖语设置</string>
+    <string name="subtype_zh_cn">中文（拼音）</string>
+    <string name="subtype_en_us">English (QWERTY)</string>
+</resources>

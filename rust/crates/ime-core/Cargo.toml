@@ -1,0 +1,13 @@
+[package]
+name = "ime-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ime-crypto = { path = "../ime-crypto" }
+ime-store = { path = "../ime-store" }
+ime-dict = { path = "../ime-dict" }
+ime-lm = { path = "../ime-lm" }
+phf.workspace = true
+thiserror.workspace = true

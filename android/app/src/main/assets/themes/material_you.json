@@ -1,0 +1,31 @@
+{
+  "id": "material_you",
+  "name": "动态取色",
+  "version": 1,
+  "is_dark": false,
+  "dynamic_color": true,
+  "palette": {
+    "keyboard_bg": "#E9E7F0",
+    "candidate_bg": "#DFDDE8",
+    "key_bg": "#FFFFFF",
+    "key_pressed_bg": "#D5D3E0",
+    "key_text": "#1B1B21",
+    "key_hint_text": "#5F5E6A",
+    "action_key_bg": "#D2D0E0",
+    "enter_key_bg": "#5A5FA8",
+    "enter_key_text": "#FFFFFF",
+    "key_shadow": "#00000000",
+    "key_border": "#00000000"
+  },
+  "metrics": {
+    "key_corner_radius_dp": 10.0,
+    "key_elevation_dp": 0.0,
+    "key_border_width_dp": 0.0,
+    "key_shadow_offset_y_dp": 0.0
+  },
+  "background_image": {
+    "asset_path": null,
+    "blur_radius": 0,
+    "overlay_alpha": 0.0
+  }
+}
