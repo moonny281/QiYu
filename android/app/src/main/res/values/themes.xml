@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.QiyuIME" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.QiyuIME" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#D95D39</item>
+        <item name="android:windowBackground">#F4F1EA</item>
+        <item name="android:statusBarColor">#F4F1EA</item>
+        <item name="android:navigationBarColor">#F4F1EA</item>
+    </style>
 </resources>

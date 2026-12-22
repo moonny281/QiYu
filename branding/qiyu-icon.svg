@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+<defs><linearGradient id="g" x1="0.18" y1="0" x2="0.81" y2="1"><stop offset="0" stop-color="#E9714A"/><stop offset="1" stop-color="#C9482A"/></linearGradient>
+<clipPath id="c"><rect width="108" height="108" rx="26"/></clipPath></defs>
+<g clip-path="url(#c)"><rect width="108" height="108" fill="url(#g)"/><rect x="26" y="60" width="52" height="26" rx="9" fill="#8F3A1F"/>
+<rect x="26" y="55" width="52" height="26" rx="9" fill="#F4F1EA"/>
+<rect x="32" y="59.5" width="40" height="14" rx="5.5" fill="#E8E2D6"/>
+<rect x="50.5" y="62" width="3" height="9" rx="1.5" fill="#D95D39"/>
+<g transform="translate(-10,-4) scale(1.12)">
+<path d="M34 36 L47 41 C48 34 55 29 62 30 C66 25 75 26 76 33 L83 35.5 L76 38.5 C76 43 73 47 68 48.5 C65 52 56 53 50 51 C46 49.5 44 46.5 44 44 L35 46 L38 41 Z" fill="#2B2926"/><path d="M52 38 C57 36 62 38 63 43" fill="none" stroke="#D95D39" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="69.5" cy="32.5" r="1.9" fill="#F4F1EA"/><path d="M56 51 L56 54 M62 50.5 L62 54" stroke="#2B2926" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M86 29.5 C88.2 31 88.2 34.5 86 36" fill="none" stroke="#F4F1EA" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M89.5 27 C93 29.5 93 36 89.5 38.5" fill="none" stroke="#F4F1EA" stroke-width="1.6" stroke-linecap="round"/></g></g></svg>

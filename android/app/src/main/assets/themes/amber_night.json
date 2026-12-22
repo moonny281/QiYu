@@ -1,0 +1,35 @@
+{
+  "id": "amber_night",
+  "name": "栖语·琥珀夜",
+  "version": 2,
+  "is_dark": true,
+  "dynamic_color": false,
+  "palette": {
+    "keyboard_bg": "#1E1A16",
+    "candidate_bg": "#26211C",
+    "key_bg": "#332C25",
+    "key_pressed_bg": "#453B31",
+    "key_text": "#F3E9DA",
+    "key_hint_text": "#A89A86",
+    "action_key_bg": "#2A241E",
+    "enter_key_bg": "#E8A33D",
+    "enter_key_text": "#1E1A16",
+    "key_shadow": "#0E0C0A",
+    "key_border": "#00000000",
+    "accent": "#E8A33D",
+    "popup_bg": "#F3E9DA",
+    "popup_text": "#332C25",
+    "divider": "#3A3229"
+  },
+  "metrics": {
+    "key_corner_radius_dp": 8,
+    "key_elevation_dp": 2,
+    "key_border_width_dp": 0,
+    "key_shadow_offset_y_dp": 2
+  },
+  "background_image": {
+    "asset_path": null,
+    "blur_radius": 0,
+    "overlay_alpha": 0.0
+  }
+}

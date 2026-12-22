@@ -1,0 +1,35 @@
+{
+  "id": "celadon",
+  "name": "栖语·青瓷",
+  "version": 2,
+  "is_dark": false,
+  "dynamic_color": false,
+  "palette": {
+    "keyboard_bg": "#DDE5DF",
+    "candidate_bg": "#D2DCD5",
+    "key_bg": "#F6F9F6",
+    "key_pressed_bg": "#CBD8CF",
+    "key_text": "#1F2A24",
+    "key_hint_text": "#6E7F75",
+    "action_key_bg": "#C3D2C8",
+    "enter_key_bg": "#5E8C7B",
+    "enter_key_text": "#FFFFFF",
+    "key_shadow": "#A9B8AE",
+    "key_border": "#00000000",
+    "accent": "#5E8C7B",
+    "popup_bg": "#1F2A24",
+    "popup_text": "#F6F9F6",
+    "divider": "#B9C8BE"
+  },
+  "metrics": {
+    "key_corner_radius_dp": 9,
+    "key_elevation_dp": 1.5,
+    "key_border_width_dp": 0,
+    "key_shadow_offset_y_dp": 1.5
+  },
+  "background_image": {
+    "asset_path": null,
+    "blur_radius": 0,
+    "overlay_alpha": 0.0
+  }
+}

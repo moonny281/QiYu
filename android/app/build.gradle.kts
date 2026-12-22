@@ -3,11 +3,11 @@ import java.io.File
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.serialization")
-    id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val rootVersionFile = File(rootDir.parentFile, "VERSION")
+// Works for both layouts: GitHub repo (android/ + rust/ side by side) and the standalone Android Studio project.
+val repoRoot: File = if (File(rootDir, "rust").exists()) rootDir else rootDir.parentFile
+val rootVersionFile = File(repoRoot, "VERSION")
 val resolvedVersionName = System.getenv("QIYU_VERSION_NAME")
     ?: if (rootVersionFile.exists()) rootVersionFile.readText().trim() else "0.1.0"
 val resolvedVersionCode = System.getenv("QIYU_VERSION_CODE")?.toIntOrNull() ?: 1
@@ -65,16 +65,21 @@ android {
         jvmTarget = "17"
     }
     buildFeatures {
-        compose = true
         buildConfig = true
     }
 
     sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi"))
 }
 
+fun hasCargoNdk(): Boolean = try {
+    ProcessBuilder("cargo", "ndk", "--version").redirectErrorStream(true).start().also { it.inputStream.readBytes() }.waitFor() == 0
+} catch (e: Exception) {
+    false
+}
+
 val cargoBuildLocal by tasks.registering(Exec::class) {
-    onlyIf { System.getenv("SKIP_CARGO_BUILD") != "true" }
-    workingDir = File(rootDir.parentFile, "rust")
+    onlyIf { System.getenv("SKIP_CARGO_BUILD") != "true" && hasCargoNdk() }
+    workingDir = File(repoRoot, "rust")
     commandLine(
         "cargo", "ndk",
         "-t", "arm64-v8a",
@@ -84,20 +89,28 @@ val cargoBuildLocal by tasks.registering(Exec::class) {
     )
 }
 
-tasks.named("preBuild") {
+// Fail early with a readable message instead of a runtime UnsatisfiedLinkError.
+val verifyNativeLibs by tasks.registering {
     dependsOn(cargoBuildLocal)
+    doLast {
+        val libs = File(projectDir, "src/main/jniLibs").walkTopDown().filter { it.name == "libime_ffi.so" }.toList()
+        if (libs.isEmpty()) {
+            throw GradleException(
+                "libime_ffi.so not found. Install Rust + cargo-ndk (`cargo install cargo-ndk`, " +
+                    "`rustup target add aarch64-linux-android`) and rebuild, or run rust/build_native.sh, " +
+                    "or copy the .so files from a CI artifact into app/src/main/jniLibs/<abi>/."
+            )
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(verifyNativeLibs)
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-compose:1.9.3")
+    // Inline autofill suggestions (password managers) shown in the candidate bar
     implementation("androidx.autofill:autofill:1.1.0")
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    // JNA runtime required by UniFFI Kotlin bindings
+    // JNA runtime required by the UniFFI Kotlin bindings
     implementation("net.java.dev.jna:jna:5.15.0@aar")
 }

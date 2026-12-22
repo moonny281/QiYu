@@ -32,6 +32,10 @@ impl MappedDict {
         Ok(Self { mmap, header })
     }
 
+    pub fn entry_count(&self) -> u64 {
+        self.header.entry_count
+    }
+
     fn full_fst(&self) -> Result<Map<&[u8]>, DictError> {
         let start = self.header.full_fst_offset as usize;
         let end = start + self.header.full_fst_len as usize;
@@ -76,6 +80,49 @@ impl MappedDict {
         out
     }
 
+    /// Cheap existence test: does any full-pinyin key start with `prefix`?
+    pub fn has_prefix(&self, prefix: &str) -> bool {
+        if prefix.is_empty() {
+            return true;
+        }
+        let Ok(fst) = self.full_fst() else {
+            return false;
+        };
+        let aut = Str::new(prefix).starts_with();
+        let mut stream = fst.search(aut).into_stream();
+        stream.next().is_some()
+    }
+
+    /// Like [`lookup_full_prefix`] but also returns the full pinyin key of every hit.
+    pub fn prefix_entries(
+        &self,
+        prefix: &str,
+        max_keys: usize,
+        per_key_limit: usize,
+    ) -> Vec<(String, DictCandidate)> {
+        if prefix.is_empty() {
+            return Vec::new();
+        }
+        let Ok(fst) = self.full_fst() else {
+            return Vec::new();
+        };
+        let aut = Str::new(prefix).starts_with();
+        let mut stream = fst.search(aut).into_stream();
+        let mut out = Vec::new();
+        let mut seen_keys = 0;
+        while let Some((k, off)) = stream.next() {
+            let key = String::from_utf8_lossy(k).into_owned();
+            for c in self.read_posting(off as usize, per_key_limit) {
+                out.push((key.clone(), c));
+            }
+            seen_keys += 1;
+            if seen_keys >= max_keys {
+                break;
+            }
+        }
+        out
+    }
+
     pub fn lookup_abbr(&self, abbr: &str, limit: usize) -> Vec<DictCandidate> {
         let Ok(fst) = self.abbr_fst() else {
             return Vec::new();
@@ -111,5 +158,36 @@ impl MappedDict {
             out.push(DictCandidate { word, weight });
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builder::build_imedict;
+    use crate::DictEntry;
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("qiyu_{}_{}.imedict", name, std::process::id()))
+    }
+
+    #[test]
+    fn prefix_and_abbr_lookup() {
+        let entries = vec![
+            DictEntry { word: "中国".into(), pinyin: "zhong'guo".into(), weight: 20000 },
+            DictEntry { word: "中".into(), pinyin: "zhong".into(), weight: 15000 },
+            DictEntry { word: "你好".into(), pinyin: "ni'hao".into(), weight: 22000 },
+        ];
+        let p = tmp("reader");
+        build_imedict(&entries, &p).unwrap();
+        let d = MappedDict::open(&p).unwrap();
+        assert!(d.has_prefix("zhon"));
+        assert!(d.has_prefix("zhong'g"));
+        assert!(!d.has_prefix("zhx"));
+        assert_eq!(d.lookup_full("ni'hao", 3)[0].word, "你好");
+        assert_eq!(d.lookup_abbr("zg", 3)[0].word, "中国");
+        let pe = d.prefix_entries("zhong", 5, 2);
+        assert!(pe.iter().any(|(k, c)| k == "zhong'guo" && c.word == "中国"));
+        let _ = std::fs::remove_file(p);
     }
 }

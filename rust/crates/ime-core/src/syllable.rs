@@ -1,50 +1,70 @@
-use phf::phf_set;
+//! Mandarin syllable inventory used by the lattice builder.
 
-/// Core Mandarin syllable subset (expandable to full 403 syllables).
-pub static VALID_SYLLABLES: phf::Set<&'static str> = phf_set! {
-    "a", "ai", "an", "ang", "ao",
-    "ba", "bai", "ban", "bang", "bao", "bei", "ben", "beng", "bi", "bian", "biao", "bie", "bin", "bing", "bo", "bu",
-    "ca", "cai", "can", "cang", "cao", "ce", "cha", "chai", "chan", "chang", "chao", "che", "chen", "cheng", "chi", "chong", "chou", "chu", "chuang", "chui", "chun", "ci", "cong", "cu", "cui", "cun", "cuo",
-    "da", "dai", "dan", "dang", "dao", "de", "dei", "deng", "di", "dian", "diao", "die", "ding", "dong", "dou", "du", "duan", "dui", "dun", "duo",
-    "e", "en", "er",
-    "fa", "fan", "fang", "fei", "fen", "feng", "fo", "fou", "fu",
-    "ga", "gai", "gan", "gang", "gao", "ge", "gei", "gen", "geng", "gong", "gou", "gu", "gua", "guai", "guan", "guang", "gui", "gun", "guo",
-    "ha", "hai", "han", "hang", "hao", "he", "hei", "hen", "heng", "hong", "hou", "hu", "hua", "huai", "huan", "huang", "hui", "hun", "huo",
-    "ji", "jia", "jian", "jiang", "jiao", "jie", "jin", "jing", "jiong", "jiu", "ju", "juan", "jue", "jun",
-    "ka", "kai", "kan", "kang", "kao", "ke", "ken", "keng", "kong", "kou", "ku", "kua", "kuai", "kuan", "kuang", "kui", "kun", "kuo",
-    "la", "lai", "lan", "lang", "lao", "le", "lei", "leng", "li", "lia", "lian", "liang", "liao", "lie", "lin", "ling", "liu", "long", "lou", "lu", "luan", "lun", "luo", "lv", "lve",
-    "ma", "mai", "man", "mang", "mao", "me", "mei", "men", "meng", "mi", "mian", "miao", "mie", "min", "ming", "miu", "mo", "mou", "mu",
-    "na", "nai", "nan", "nang", "nao", "ne", "nei", "nen", "neng", "ni", "nian", "niang", "niao", "nie", "nin", "ning", "niu", "nong", "nu", "nuan", "nuo", "nv", "nve",
-    "o", "ou",
-    "pa", "pai", "pan", "pang", "pao", "pei", "pen", "peng", "pi", "pian", "piao", "pie", "pin", "ping", "po", "pou", "pu",
-    "qi", "qia", "qian", "qiang", "qiao", "qie", "qin", "qing", "qiong", "qiu", "qu", "quan", "que", "qun",
-    "ran", "rang", "rao", "re", "ren", "reng", "ri", "rong", "rou", "ru", "ruan", "rui", "run", "ruo",
-    "sa", "sai", "san", "sang", "sao", "se", "sen", "seng", "sha", "shai", "shan", "shang", "shao", "she", "shei", "shen", "sheng", "shi", "shou", "shu", "shua", "shuai", "shuan", "shuang", "shui", "shun", "shuo", "si", "song", "sou", "su", "suan", "sui", "sun", "suo",
-    "ta", "tai", "tan", "tang", "tao", "te", "teng", "ti", "tian", "tiao", "tie", "ting", "tong", "tou", "tu", "tuan", "tui", "tun", "tuo",
-    "wa", "wai", "wan", "wang", "wei", "wen", "weng", "wo", "wu",
-    "xi", "xia", "xian", "xiang", "xiao", "xie", "xin", "xing", "xiong", "xiu", "xu", "xuan", "xue", "xun",
-    "ya", "yan", "yang", "yao", "ye", "yi", "yin", "ying", "yo", "yong", "you", "yu", "yuan", "yue", "yun",
-    "za", "zai", "zan", "zang", "zao", "ze", "zei", "zen", "zeng", "zha", "zhai", "zhan", "zhang", "zhao", "zhe", "zhen", "zheng", "zhi", "zhong", "zhou", "zhu", "zhua", "zhuai", "zhuan", "zhuang", "zhui", "zhun", "zhuo", "zi", "zong", "zou", "zu", "zuan", "zui", "zun", "zuo",
-};
+use std::collections::HashSet;
+use std::sync::OnceLock;
 
-/// Greedy longest-match syllable segmenter for preedit display (e.g. "qiyu" -> "qi'yu").
-pub fn segment_pinyin(raw: &str) -> Vec<String> {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        let max_len = 6.min(bytes.len() - i);
-        let mut matched = None;
-        for len in (1..=max_len).rev() {
-            let slice = &raw[i..i + len];
-            if VALID_SYLLABLES.contains(slice) {
-                matched = Some(len);
-                break;
+pub use crate::syllable_table::VALID_SYLLABLES;
+
+/// Consonant initials (two-letter ones first so `zh` wins over `z`).
+pub const INITIALS: [&str; 23] = [
+    "zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "r", "z",
+    "c", "s", "y", "w",
+];
+
+pub fn is_valid_syllable(s: &str) -> bool {
+    VALID_SYLLABLES.contains(s)
+}
+
+fn prefix_set() -> &'static HashSet<&'static str> {
+    static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    SET.get_or_init(|| {
+        let mut set = HashSet::new();
+        for syl in VALID_SYLLABLES.iter() {
+            for end in 1..=syl.len() {
+                set.insert(&syl[..end]);
             }
         }
-        let step = matched.unwrap_or(1);
-        out.push(raw[i..i + step].to_string());
-        i += step;
+        set
+    })
+}
+
+/// `true` when `s` is a (possibly complete) prefix of some syllable, e.g. `zh`, `zhon`, `xia`.
+pub fn is_syllable_prefix(s: &str) -> bool {
+    !s.is_empty() && prefix_set().contains(s)
+}
+
+/// Split a syllable into (initial, final). Zero-initial syllables return an empty initial.
+pub fn split_initial(syl: &str) -> (&str, &str) {
+    for ini in INITIALS {
+        if let Some(rest) = syl.strip_prefix(ini) {
+            // `yi`, `wu`, `ya`… keep y/w as the initial; callers that care re-normalise.
+            if !rest.is_empty() {
+                return (ini, rest);
+            }
+        }
     }
-    out
+    ("", syl)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_is_complete_enough() {
+        for s in ["chuan", "chuai", "zhuang", "ei", "lve", "nv", "er", "xiong", "ju", "qu"] {
+            assert!(is_valid_syllable(s), "{} missing", s);
+        }
+        assert!(!is_valid_syllable("xyz"));
+        assert!(is_syllable_prefix("zhon"));
+        assert!(is_syllable_prefix("zh"));
+        assert!(!is_syllable_prefix("zq"));
+    }
+
+    #[test]
+    fn splits_initials() {
+        assert_eq!(split_initial("zhang"), ("zh", "ang"));
+        assert_eq!(split_initial("an"), ("", "an"));
+        assert_eq!(split_initial("xian"), ("x", "ian"));
+    }
 }

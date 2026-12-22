@@ -1,7 +1,7 @@
 {
   "id": "high_contrast_ink",
   "name": "高对比护眼",
-  "version": 1,
+  "version": 2,
   "is_dark": false,
   "dynamic_color": false,
   "palette": {
@@ -15,13 +15,17 @@
     "enter_key_bg": "#000000",
     "enter_key_text": "#FFFFFF",
     "key_shadow": "#00000000",
-    "key_border": "#000000"
+    "key_border": "#000000",
+    "accent": "#000000",
+    "popup_bg": "#000000",
+    "popup_text": "#FFFFFF",
+    "divider": "#000000"
   },
   "metrics": {
-    "key_corner_radius_dp": 4.0,
-    "key_elevation_dp": 0.0,
-    "key_border_width_dp": 2.0,
-    "key_shadow_offset_y_dp": 0.0
+    "key_corner_radius_dp": 4,
+    "key_elevation_dp": 0,
+    "key_border_width_dp": 2,
+    "key_shadow_offset_y_dp": 0
   },
   "background_image": {
     "asset_path": null,

@@ -10,4 +10,5 @@ ime-store = { path = "../ime-store" }
 ime-dict = { path = "../ime-dict" }
 ime-lm = { path = "../ime-lm" }
 phf.workspace = true
+bincode.workspace = true
 thiserror.workspace = true

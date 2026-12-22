@@ -22,3 +22,11 @@ pub struct UserBigramRecord {
     pub ewma_score: f32,
     pub last_day: u32,
 }
+
+/// Portable payload of an encrypted backup (`.qiyubak`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BackupPayload {
+    pub version: u32,
+    pub words: Vec<UserWordRecord>,
+    pub bigrams: Vec<UserBigramRecord>,
+}

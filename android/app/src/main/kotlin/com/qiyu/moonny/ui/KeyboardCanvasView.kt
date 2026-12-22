@@ -4,228 +4,306 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.util.SparseArray
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.SoundEffectConstants
 import android.view.View
-import android.view.accessibility.AccessibilityEvent
 import com.qiyu.moonny.layout.KeyAction
-import com.qiyu.moonny.layout.KeyboardSizePrefs
+import com.qiyu.moonny.layout.KeyRow
 import com.qiyu.moonny.layout.KeySpec
 import com.qiyu.moonny.layout.LayoutCalculator
 import com.qiyu.moonny.layout.RenderedKey
+import com.qiyu.moonny.layout.ShiftState
 import com.qiyu.moonny.theme.CompiledTheme
 import kotlin.math.abs
+import kotlin.math.hypot
+
+interface KeyboardListener {
+    fun onKey(spec: KeySpec)
+    /** Return true when the long press was handled (the normal tap is then suppressed). */
+    fun onLongPress(spec: KeySpec): Boolean
+    fun onBackspaceRepeat()
+    fun onSpaceSwipe(steps: Int)
+    fun onPreview(key: RenderedKey?)
+}
 
 /**
- * High-refresh-rate custom Canvas keyboard:
- * - Caches static key layer into an offscreen Bitmap.
- * - ACTION_DOWN triggers haptic + local dirtyRect invalidation only (never blocks on Rust).
- * - ACTION_UP (when confirmed not a swipe gesture) commits the key to the listener.
- * - Supports long-press repeating Backspace and spacebar swipe cursor movement.
+ * Single-canvas keyboard: static layer cached in a bitmap, pressed keys drawn on top.
+ * Multi-touch aware, so fast two-thumb typing never drops a key.
  */
-class KeyboardCanvasView(
-    context: Context,
-    private var theme: CompiledTheme,
-    private var sizePrefs: KeyboardSizePrefs,
-) : View(context) {
-
-    interface Listener {
-        fun onKeyCommitted(spec: KeySpec)
-        fun onCursorSwipe(deltaSteps: Int)
-    }
-
-    var listener: Listener? = null
-
-    private var rows: List<List<KeySpec>> = emptyList()
-    private var renderedKeys: List<RenderedKey> = emptyList()
-    private var staticCache: Bitmap? = null
-    private var pressedKey: RenderedKey? = null
-
-    private var downX = 0f
-    private var downY = 0f
-    private var isSwiping = false
-    private var lastSwipeCursorX = 0f
-
+class KeyboardCanvasView(context: Context) : View(context) {
+    private val density = resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
-    private val backspaceRepeater = object : Runnable {
-        override fun run() {
-            if (pressedKey?.spec?.action == KeyAction.BACKSPACE) {
-                listener?.onKeyCommitted(pressedKey!!.spec)
-                handler.postDelayed(this, 55L)
-            }
+
+    var listener: KeyboardListener? = null
+    var hapticLevel = 1
+    var soundEnabled = false
+
+    private var rows: List<KeyRow> = emptyList()
+    private var keys: List<RenderedKey> = emptyList()
+    private var theme: CompiledTheme? = null
+    private var shift = ShiftState.OFF
+    private var gapDp = 4f
+    private var fontScale = 1f
+    private var cache: Bitmap? = null
+    private var cacheDirty = true
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val tmp = RectF()
+
+    private class Press(val id: Int, var key: RenderedKey, val downX: Float) {
+        var longFired = false
+        var swiped = false
+        var lastSwipeX = downX
+        var longRunnable: Runnable? = null
+        var repeatRunnable: Runnable? = null
+    }
+    private val presses = SparseArray<Press>()
+
+    fun setTheme(t: CompiledTheme) { theme = t; cacheDirty = true; invalidate() }
+    fun setStyle(gapDp: Float, fontScale: Float) { this.gapDp = gapDp; this.fontScale = fontScale; relayout(); }
+    fun setRows(r: List<KeyRow>, shiftState: ShiftState) { rows = r; shift = shiftState; relayout() }
+
+    private fun relayout() {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w > 0 && h > 0) {
+            keys = LayoutCalculator.compute(rows, w, h, gapDp * density, 3f * density, 4f * density)
         }
-    }
-
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.RIGHT }
-
-    init {
-        isClickable = true
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-    }
-
-    fun updateTheme(newTheme: CompiledTheme) {
-        theme = newTheme
-        rebuildStaticCache()
+        cacheDirty = true
         invalidate()
-    }
-
-    fun updateLayout(newRows: List<List<KeySpec>>, newPrefs: KeyboardSizePrefs = sizePrefs) {
-        rows = newRows
-        sizePrefs = newPrefs
-        recomputeGeometry()
-        rebuildStaticCache()
-        invalidate()
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = ((sizePrefs.heightDp + sizePrefs.bottomInsetDp) * resources.displayMetrics.density).toInt()
-        setMeasuredDimension(w, h)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        recomputeGeometry()
-        rebuildStaticCache()
+        cache?.recycle(); cache = null
+        relayout()
     }
 
-    private fun recomputeGeometry() {
-        if (width <= 0 || height <= 0 || rows.isEmpty()) return
-        val density = resources.displayMetrics.density
-        val keyAreaHeight = height - sizePrefs.bottomInsetDp * density
-        renderedKeys = LayoutCalculator.computeKeys(
-            rows = rows,
-            totalWidthPx = width.toFloat(),
-            totalHeightPx = keyAreaHeight,
-            density = density,
-            prefs = sizePrefs,
-        )
-    }
+    fun keyRects(): List<RenderedKey> = keys
 
-    private fun rebuildStaticCache() {
-        if (width <= 0 || height <= 0) return
-        staticCache?.recycle()
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        bgPaint.color = theme.keyboardBg
-        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
-        for (rk in renderedKeys) {
-            drawSingleKey(c, rk, pressed = false)
-        }
-        staticCache = bmp
-    }
-
-    private fun drawSingleKey(canvas: Canvas, rk: RenderedKey, pressed: Boolean) {
-        val d = resources.displayMetrics.density
-        val radius = theme.cornerRadiusDp * d
-        val rect = rk.drawRect
-
-        if (!pressed && theme.shadowOffsetYDp > 0f && (theme.keyShadow ushr 24) > 0) {
-            shadowPaint.color = theme.keyShadow
-            val sr = RectF(rect.left, rect.top + theme.shadowOffsetYDp * d, rect.right, rect.bottom + theme.shadowOffsetYDp * d)
-            canvas.drawRoundRect(sr, radius, radius, shadowPaint)
-        }
-
-        keyPaint.color = when {
-            pressed -> theme.keyPressedBg
-            rk.spec.action == KeyAction.ENTER -> theme.enterKeyBg
-            rk.spec.isActionKey -> theme.actionKeyBg
-            else -> theme.keyBg
-        }
-        canvas.drawRoundRect(rect, radius, radius, keyPaint)
-
-        if (theme.borderWidthDp > 0f && (theme.keyBorder ushr 24) > 0) {
-            borderPaint.color = theme.keyBorder
-            borderPaint.strokeWidth = theme.borderWidthDp * d
-            canvas.drawRoundRect(rect, radius, radius, borderPaint)
-        }
-
-        textPaint.color = if (rk.spec.action == KeyAction.ENTER) theme.enterKeyText else theme.keyText
-        textPaint.textSize = 18f * d * sizePrefs.fontScale
-        val baseline = rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(rk.spec.label, rect.centerX(), baseline, textPaint)
-
-        rk.spec.hint?.let { h ->
-            hintPaint.color = theme.keyHintText
-            hintPaint.textSize = 10f * d * sizePrefs.fontScale
-            canvas.drawText(h, rect.right - 4f * d, rect.top + 12f * d, hintPaint)
-        }
-    }
-
+    // ------------------------------------------------------------------ drawing
     override fun onDraw(canvas: Canvas) {
-        staticCache?.let { canvas.drawBitmap(it, 0f, 0f, null) }
-        pressedKey?.let { drawSingleKey(canvas, it, pressed = true) }
+        val t = theme ?: return
+        if (width <= 0 || height <= 0) return
+        if (cacheDirty || cache == null) {
+            val bmp = cache?.takeIf { it.width == width && it.height == height }
+                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { cache = it }
+            bmp.eraseColor(0)
+            val c = Canvas(bmp)
+            for (k in keys) drawKey(c, t, k, pressed = false)
+            cacheDirty = false
+        }
+        canvas.drawBitmap(cache!!, 0f, 0f, null)
+        for (i in 0 until presses.size()) {
+            val k = presses.valueAt(i).key
+            drawKey(canvas, t, k, pressed = true)
+        }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val slop = 12f * resources.displayMetrics.density
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downX = event.x
-                downY = event.y
-                lastSwipeCursorX = event.x
-                isSwiping = false
-                val hit = renderedKeys.firstOrNull { it.hitRect.contains(event.x, event.y) }
-                setPressedKey(hit)
-                if (hit != null) {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    contentDescription = hit.spec.label
-                    sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_HOVER_ENTER)
-                    if (hit.spec.action == KeyAction.BACKSPACE) {
-                        handler.postDelayed(backspaceRepeater, 400L)
-                    }
+    private fun drawKey(c: Canvas, t: CompiledTheme, k: RenderedKey, pressed: Boolean) {
+        val spec = k.spec
+        val r = k.rect
+        val radius = t.cornerRadiusDp * density
+        val isEnter = spec.action == KeyAction.ENTER
+        val bg = when {
+            pressed -> if (isEnter) blendDark(t.enterKeyBg) else t.keyPressedBg
+            isEnter -> t.enterKeyBg
+            spec.isActionKey || spec.action == KeyAction.SHIFT -> t.actionKeyBg
+            else -> t.keyBg
+        }
+        val shadowDy = t.shadowOffsetYDp * density
+        if (!pressed && t.keyShadow != 0 && Color_alpha(t.keyShadow) > 0 && t.elevationDp > 0f) {
+            fill.color = t.keyShadow
+            tmp.set(r.left, r.top + shadowDy, r.right, r.bottom + shadowDy)
+            c.drawRoundRect(tmp, radius, radius, fill)
+        }
+        fill.color = bg
+        val inset = if (pressed) 0.6f * density else 0f
+        tmp.set(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset)
+        c.drawRoundRect(tmp, radius, radius, fill)
+        if (t.borderWidthDp > 0f && Color_alpha(t.keyBorder) > 0) {
+            stroke.color = t.keyBorder
+            stroke.strokeWidth = t.borderWidthDp * density
+            c.drawRoundRect(tmp, radius, radius, stroke)
+        }
+
+        val fg = if (isEnter) t.enterKeyText else t.keyText
+        text.color = fg
+        val cx = r.centerX()
+        val cy = r.centerY()
+        val base = (minOf(r.height() * 0.40f, 24f * density)) * fontScale
+        when (spec.action) {
+            KeyAction.SHIFT -> {
+                icon.color = fg
+                icon.strokeWidth = 1.8f * density
+                KeyIcons.shift(c, cx, cy, base * 0.9f, icon, shift != ShiftState.OFF, shift == ShiftState.LOCKED)
+            }
+            KeyAction.BACKSPACE -> { icon.color = fg; icon.strokeWidth = 1.8f * density; KeyIcons.backspace(c, cx, cy, base * 0.95f, icon) }
+            KeyAction.ENTER -> if (spec.label == "↵") {
+                icon.color = fg; icon.strokeWidth = 1.9f * density; KeyIcons.enter(c, cx, cy, base * 0.95f, icon)
+            } else drawLabel(c, spec.label, cx, cy, base * 0.62f, Typeface.DEFAULT_BOLD)
+            KeyAction.SPACE -> drawLabel(c, spec.label, cx, cy, base * 0.5f, Typeface.DEFAULT, alpha = 150)
+            KeyAction.MODE_LANG, KeyAction.MODE_SYMBOLS, KeyAction.MODE_SYMBOLS2, KeyAction.MODE_BACK ->
+                drawLabel(c, spec.label, cx, cy, base * 0.62f, Typeface.DEFAULT_BOLD)
+            else -> {
+                val size = if (spec.label.length > 1) base * 0.62f else base
+                drawLabel(c, spec.label, cx, cy, size, Typeface.DEFAULT)
+                spec.hint?.let {
+                    text.color = t.keyHintText
+                    text.textSize = base * 0.38f
+                    text.typeface = Typeface.DEFAULT
+                    c.drawText(it, r.right - 7f * density, r.top + base * 0.50f, text.apply { textAlign = Paint.Align.RIGHT })
+                    text.textAlign = Paint.Align.CENTER
                 }
-                return true
+            }
+        }
+    }
+
+    private fun drawLabel(c: Canvas, s: String, cx: Float, cy: Float, size: Float, tf: Typeface, alpha: Int = 255) {
+        text.textSize = size
+        text.typeface = tf
+        text.alpha = alpha
+        val m = text.fontMetrics
+        c.drawText(s, cx, cy - (m.ascent + m.descent) / 2f, text)
+        text.alpha = 255
+    }
+
+    @Suppress("FunctionName")
+    private fun Color_alpha(c: Int) = c ushr 24
+
+    private fun blendDark(c: Int): Int {
+        val a = c ushr 24
+        val r = ((c shr 16) and 0xFF) * 85 / 100
+        val g = ((c shr 8) and 0xFF) * 85 / 100
+        val b = (c and 0xFF) * 85 / 100
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    // ------------------------------------------------------------------ touch
+    private fun hit(x: Float, y: Float): RenderedKey? {
+        var best: RenderedKey? = null
+        var bestD = Float.MAX_VALUE
+        for (k in keys) {
+            val r = k.rect
+            val gx = gapDp * density / 2
+            if (x >= r.left - gx && x <= r.right + gx && y >= r.top - gx && y <= r.bottom + gx) {
+                val d = hypot(x - r.centerX(), y - r.centerY())
+                if (d < bestD) { bestD = d; best = k }
+            }
+        }
+        return best
+    }
+
+    private fun feedback() {
+        when (hapticLevel) {
+            1 -> performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            2 -> performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+        if (soundEnabled) playSoundEffect(SoundEffectConstants.CLICK)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val idx = e.actionIndex
+                val k = hit(e.getX(idx), e.getY(idx)) ?: return true
+                val id = e.getPointerId(idx)
+                val p = Press(id, k, e.getX(idx))
+                presses.put(id, p)
+                feedback()
+                listener?.onPreview(k)
+                scheduleLong(p)
+                invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                val active = pressedKey ?: return true
-                if (active.spec.action == KeyAction.SPACE && abs(event.x - lastSwipeCursorX) >= slop) {
-                    isSwiping = true
-                    val steps = ((event.x - lastSwipeCursorX) / slop).toInt()
-                    if (steps != 0) {
-                        listener?.onCursorSwipe(steps)
-                        lastSwipeCursorX = event.x
+                for (i in 0 until e.pointerCount) {
+                    val p = presses.get(e.getPointerId(i)) ?: continue
+                    val x = e.getX(i)
+                    val y = e.getY(i)
+                    if (p.key.spec.action == KeyAction.SPACE && !p.longFired) {
+                        val step = 22f * density
+                        if (abs(x - p.downX) > step * 1.2f || p.swiped) {
+                            p.swiped = true
+                            val steps = ((x - p.lastSwipeX) / step).toInt()
+                            if (steps != 0) { p.lastSwipeX += steps * step; listener?.onSpaceSwipe(steps) }
+                        }
+                    } else if (!p.longFired) {
+                        val nk = hit(x, y)
+                        if (nk != null && nk !== p.key) {
+                            cancelTimers(p)
+                            p.key = nk
+                            listener?.onPreview(nk)
+                            scheduleLong(p)
+                            invalidate()
+                        }
                     }
                 }
-                return true
             }
-            MotionEvent.ACTION_UP -> {
-                handler.removeCallbacks(backspaceRepeater)
-                val active = pressedKey
-                setPressedKey(null)
-                if (active != null && !isSwiping) {
-                    listener?.onKeyCommitted(active.spec)
-                }
-                return true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val idx = e.actionIndex
+                val p = presses.get(e.getPointerId(idx))
+                if (p != null) { finish(p, cancelled = false) }
             }
             MotionEvent.ACTION_CANCEL -> {
-                handler.removeCallbacks(backspaceRepeater)
-                setPressedKey(null)
-                return true
+                for (i in presses.size() - 1 downTo 0) finish(presses.valueAt(i), cancelled = true)
             }
         }
-        return super.onTouchEvent(event)
+        return true
     }
 
-    private fun setPressedKey(next: RenderedKey?) {
-        val prev = pressedKey
-        if (prev == next) return
-        pressedKey = next
-        prev?.let { invalidateRect(it.drawRect) }
-        next?.let { invalidateRect(it.drawRect) }
+    private fun scheduleLong(p: Press) {
+        val spec = p.key.spec
+        if (spec.action == KeyAction.BACKSPACE) {
+            val rep = object : Runnable {
+                override fun run() {
+                    p.longFired = true
+                    listener?.onBackspaceRepeat()
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    handler.postDelayed(this, 45)
+                }
+            }
+            p.repeatRunnable = rep
+            handler.postDelayed(rep, 380)
+        } else if (spec.longPress != null || spec.action == KeyAction.MODE_LANG || spec.action == KeyAction.SPACE) {
+            val run = Runnable {
+                if (listener?.onLongPress(spec) == true) {
+                    p.longFired = true
+                    listener?.onPreview(null)
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
+            p.longRunnable = run
+            handler.postDelayed(run, 360)
+        }
     }
 
-    private fun invalidateRect(r: RectF) {
-        val pad = (4f * resources.displayMetrics.density).toInt()
-        invalidate(Rect(r.left.toInt() - pad, r.top.toInt() - pad, r.right.toInt() + pad, r.bottom.toInt() + pad))
+    private fun cancelTimers(p: Press) {
+        p.longRunnable?.let { handler.removeCallbacks(it) }
+        p.repeatRunnable?.let { handler.removeCallbacks(it) }
+        p.longRunnable = null
+        p.repeatRunnable = null
+    }
+
+    private fun finish(p: Press, cancelled: Boolean) {
+        cancelTimers(p)
+        presses.remove(p.id)
+        listener?.onPreview(null)
+        if (!cancelled && !p.longFired && !p.swiped) listener?.onKey(p.key.spec)
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        for (i in 0 until presses.size()) cancelTimers(presses.valueAt(i))
+        presses.clear()
+        super.onDetachedFromWindow()
     }
 }

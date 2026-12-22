@@ -1,31 +1,35 @@
 {
   "id": "frosted_glass",
-  "name": "磨砂半透",
-  "version": 1,
-  "is_dark": false,
+  "name": "磨砂·极光",
+  "version": 2,
+  "is_dark": true,
   "dynamic_color": false,
   "palette": {
     "keyboard_bg": "#FFFFFF1A",
     "candidate_bg": "#FFFFFF26",
-    "key_bg": "#FFFFFF59",
-    "key_pressed_bg": "#FFFFFF8C",
+    "key_bg": "#FFFFFF52",
+    "key_pressed_bg": "#FFFFFF85",
     "key_text": "#FFFFFF",
-    "key_hint_text": "#FFFFFFB3",
-    "action_key_bg": "#FFFFFF40",
-    "enter_key_bg": "#D95D39E6",
+    "key_hint_text": "#FFFFFFB8",
+    "action_key_bg": "#FFFFFF3A",
+    "enter_key_bg": "#D95D39F0",
     "enter_key_text": "#FFFFFF",
-    "key_shadow": "#00000026",
-    "key_border": "#FFFFFF4D"
+    "key_shadow": "#00000030",
+    "key_border": "#FFFFFF47",
+    "accent": "#FFFFFF",
+    "popup_bg": "#1B2335E6",
+    "popup_text": "#FFFFFF",
+    "divider": "#FFFFFF33"
   },
   "metrics": {
-    "key_corner_radius_dp": 10.0,
-    "key_elevation_dp": 0.0,
+    "key_corner_radius_dp": 11,
+    "key_elevation_dp": 0,
     "key_border_width_dp": 0.5,
-    "key_shadow_offset_y_dp": 1.0
+    "key_shadow_offset_y_dp": 1
   },
   "background_image": {
-    "asset_path": null,
-    "blur_radius": 24,
-    "overlay_alpha": 0.25
+    "asset_path": "backgrounds/aurora.jpg",
+    "blur_radius": 6,
+    "overlay_alpha": 0.18
   }
 }

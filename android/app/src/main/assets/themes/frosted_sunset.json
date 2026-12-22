@@ -1,0 +1,35 @@
+{
+  "id": "frosted_sunset",
+  "name": "磨砂·落日",
+  "version": 2,
+  "is_dark": true,
+  "dynamic_color": false,
+  "palette": {
+    "keyboard_bg": "#FFFFFF16",
+    "candidate_bg": "#FFFFFF22",
+    "key_bg": "#FFFFFF4A",
+    "key_pressed_bg": "#FFFFFF80",
+    "key_text": "#FFFFFF",
+    "key_hint_text": "#FFFFFFB8",
+    "action_key_bg": "#FFFFFF36",
+    "enter_key_bg": "#FF7A45F0",
+    "enter_key_text": "#FFFFFF",
+    "key_shadow": "#00000030",
+    "key_border": "#FFFFFF47",
+    "accent": "#FFD7B8",
+    "popup_bg": "#3A1F2CE6",
+    "popup_text": "#FFFFFF",
+    "divider": "#FFFFFF33"
+  },
+  "metrics": {
+    "key_corner_radius_dp": 11,
+    "key_elevation_dp": 0,
+    "key_border_width_dp": 0.5,
+    "key_shadow_offset_y_dp": 1
+  },
+  "background_image": {
+    "asset_path": "backgrounds/sunset.jpg",
+    "blur_radius": 6,
+    "overlay_alpha": 0.16
+  }
+}

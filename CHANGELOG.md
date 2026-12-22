@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.3.0
+**Engine**
+- New word-lattice + beam-Viterbi decoder (replaces greedy segmentation); calibrated against the real dictionary (15/15 reference sentences)
+- Full syllable table (fixes missing `chuan`, `chuai`, `ei`, …), apostrophe separators, partial-syllable completion
+- Fuzzy pinyin wired into decoding; Xiaohe / Ziranma double pinyin
+- User words now appear as candidates (previously they only re-ranked dictionary words); phrase learning from multi-step selection
+- Habit bigrams are persisted *and loaded* (they were never hydrated before); block/pin; capped growth
+- English: case-preserving, SCOWL lexicon, spelling correction
+- Encrypted backup/restore, dictionary management, user-word management APIs; auto flush; panic containment in the actor
+
+**Keyboard**
+- Rewritten input view: multi-touch, key preview, long-press, number row, one-handed mode, themed icons
+- Toolbar, expanded candidate grid, emoji, clipboard history, quick phrases, inline autofill suggestions
+- Field-aware layouts (numeric / phone / email / URL / password), IME-action enter key, auto-caps, double-space period
+- Theme changes apply to the running keyboard immediately (previously needed a restart)
+- Settings screen rebuilt (plain Views; Compose and kotlinx.serialization removed → smaller APK)
+
+**Design**
+- New launcher icon (adaptive + themed/monochrome), 12 themes, 2 built-in wallpapers, `.imetheme` packs
+
+## 0.2.0
+- Initial Rust core + Kotlin shell.

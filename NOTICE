@@ -1,0 +1,12 @@
+Qiyu IME – third-party data notices
+
+Chinese dictionary (built by rust/tools/build_base_dict.py at build time)
+  - jieba dict.txt (fxsjy/jieba) – MIT License
+  - pinyin-data / phrase-pinyin-data (mozillazg) – MIT License
+
+English lexicon (rust/crates/ime-lm/data/en_words.txt)
+  - Derived from SCOWL (Spell Checker Oriented Word Lists, Kevin Atkinson, http://wordlist.aspell.net),
+    used under the SCOWL licence (free use, modification and redistribution with this notice retained).
+    The list was reordered by SCOWL size tier; no word-frequency data from other corpora is used.
+
+Wallpapers (android/app/src/main/assets/backgrounds) and icons – original work of this project, CC0.

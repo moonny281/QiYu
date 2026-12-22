@@ -1,0 +1,35 @@
+{
+  "id": "sakura",
+  "name": "栖语·樱",
+  "version": 2,
+  "is_dark": false,
+  "dynamic_color": false,
+  "palette": {
+    "keyboard_bg": "#F6E4E8",
+    "candidate_bg": "#F0D8DE",
+    "key_bg": "#FFFFFF",
+    "key_pressed_bg": "#F1CCD6",
+    "key_text": "#3A2429",
+    "key_hint_text": "#9A7B83",
+    "action_key_bg": "#EBC9D2",
+    "enter_key_bg": "#D9667F",
+    "enter_key_text": "#FFFFFF",
+    "key_shadow": "#D9B6BF",
+    "key_border": "#00000000",
+    "accent": "#D9667F",
+    "popup_bg": "#3A2429",
+    "popup_text": "#FFFFFF",
+    "divider": "#E5C5CD"
+  },
+  "metrics": {
+    "key_corner_radius_dp": 12,
+    "key_elevation_dp": 1.5,
+    "key_border_width_dp": 0,
+    "key_shadow_offset_y_dp": 1.5
+  },
+  "background_image": {
+    "asset_path": null,
+    "blur_radius": 0,
+    "overlay_alpha": 0.0
+  }
+}

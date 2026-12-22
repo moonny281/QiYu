@@ -1,7 +1,7 @@
 {
   "id": "retro_mechanical",
   "name": "栖语·朱砂",
-  "version": 1,
+  "version": 2,
   "is_dark": false,
   "dynamic_color": false,
   "palette": {
@@ -15,13 +15,17 @@
     "enter_key_bg": "#D95D39",
     "enter_key_text": "#FFFFFF",
     "key_shadow": "#A8A193",
-    "key_border": "#E8E4DC"
+    "key_border": "#E8E4DC",
+    "accent": "#D95D39",
+    "popup_bg": "#2B2926",
+    "popup_text": "#F4F1EA",
+    "divider": "#B8B1A3"
   },
   "metrics": {
-    "key_corner_radius_dp": 6.0,
+    "key_corner_radius_dp": 6,
     "key_elevation_dp": 2.5,
-    "key_border_width_dp": 1.0,
-    "key_shadow_offset_y_dp": 2.0
+    "key_border_width_dp": 1,
+    "key_shadow_offset_y_dp": 2
   },
   "background_image": {
     "asset_path": null,

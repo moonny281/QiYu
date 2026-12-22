@@ -1,7 +1,7 @@
 {
   "id": "oled_dark",
   "name": "暗夜 OLED",
-  "version": 1,
+  "version": 2,
   "is_dark": true,
   "dynamic_color": false,
   "palette": {
@@ -15,13 +15,17 @@
     "enter_key_bg": "#D95D39",
     "enter_key_text": "#FFFFFF",
     "key_shadow": "#00000000",
-    "key_border": "#00000000"
+    "key_border": "#00000000",
+    "accent": "#E9714A",
+    "popup_bg": "#ECECEE",
+    "popup_text": "#1C1C1E",
+    "divider": "#2A2A2D"
   },
   "metrics": {
-    "key_corner_radius_dp": 8.0,
-    "key_elevation_dp": 0.0,
-    "key_border_width_dp": 0.0,
-    "key_shadow_offset_y_dp": 0.0
+    "key_corner_radius_dp": 8,
+    "key_elevation_dp": 0,
+    "key_border_width_dp": 0,
+    "key_shadow_offset_y_dp": 0
   },
   "background_image": {
     "asset_path": null,

@@ -17,3 +17,8 @@ keystore.properties
 # OS / Misc
 .DS_Store
 Thumbs.db
+
+# generated at build time (CI) — not committed
+/android/app/src/main/assets/dicts/
+/android/app/src/main/jniLibs/
+/rust/data/

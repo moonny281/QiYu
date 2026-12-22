@@ -3,95 +3,133 @@ package com.qiyu.moonny.layout
 import android.graphics.RectF
 
 object LayoutCalculator {
-    fun buildQwertyRows(isChinese: Boolean, shiftState: ShiftState): List<List<KeySpec>> {
-        fun ch(c: String, hint: String? = null): KeySpec {
-            val label = if (!isChinese && shiftState != ShiftState.OFF) c.uppercase() else c
-            return KeySpec(label = label, output = label, action = KeyAction.CHAR, hint = hint)
-        }
-        val row1 = listOf(
-            ch("q", "1"), ch("w", "2"), ch("e", "3"), ch("r", "4"), ch("t", "5"),
-            ch("y", "6"), ch("u", "7"), ch("i", "8"), ch("o", "9"), ch("p", "0")
-        )
-        val row2 = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l").map { ch(it) }
-        val row3 = buildList {
-            add(KeySpec(if (shiftState == ShiftState.CAPS_LOCK) "⇪" else "⇧", "", KeyAction.SHIFT, 1.45f, isActionKey = true))
-            listOf("z", "x", "c", "v", "b", "n", "m").forEach { add(ch(it)) }
-            add(KeySpec("⌫", "", KeyAction.BACKSPACE, 1.45f, isActionKey = true))
-        }
-        val row4 = listOf(
-            KeySpec("符", "", KeyAction.MODE_SYMBOLS, 1.4f, isActionKey = true),
-            KeySpec(if (isChinese) "中/En" else "En/中", "", KeyAction.MODE_LANG, 1.4f, isActionKey = true),
-            KeySpec("☺", "", KeyAction.MODE_EMOJI, 1.0f, isActionKey = true),
-            KeySpec(if (isChinese) "栖语" else "Space", " ", KeyAction.SPACE, 3.6f),
-            KeySpec(if (isChinese) "，" else ",", if (isChinese) "，" else ",", KeyAction.PUNCTUATION, 0.9f),
-            KeySpec(if (isChinese) "。" else ".", if (isChinese) "。" else ".", KeyAction.PUNCTUATION, 0.9f),
-            KeySpec("↵", "\n", KeyAction.ENTER, 1.8f, isActionKey = true),
-        )
-        return listOf(row1, row2, row3, row4)
+    private val ROW1 = "qwertyuiop"
+    private val ROW2 = "asdfghjkl"
+    private val ROW3 = "zxcvbnm"
+    private val DIGITS = "1234567890"
+
+    fun rows(r: LayoutRequest): List<KeyRow> = when (r.page) {
+        PageKind.QWERTY -> qwerty(r)
+        PageKind.SYMBOLS -> symbols(r, second = false)
+        PageKind.SYMBOLS2 -> symbols(r, second = true)
+        PageKind.NUMPAD -> numpad(r)
     }
 
-    fun buildSymbolRows(isChinese: Boolean): List<List<KeySpec>> {
-        val r1 = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map {
-            KeySpec(it, it, KeyAction.PUNCTUATION)
-        }
-        val r2 = (if (isChinese) listOf("，", "。", "？", "！", "：", "；", "“", "”", "（", "）")
-        else listOf(",", ".", "?", "!", ":", ";", "\"", "'", "(", ")")).map {
-            KeySpec(it, it, KeyAction.PUNCTUATION)
-        }
-        val r3 = buildList {
-            listOf("@", "#", "¥", "%", "&", "-", "+", "=", "/").forEach {
-                add(KeySpec(it, it, KeyAction.PUNCTUATION))
-            }
-            add(KeySpec("⌫", "", KeyAction.BACKSPACE, 1.3f, isActionKey = true))
-        }
-        val r4 = listOf(
-            KeySpec("返回", "", KeyAction.MODE_SYMBOLS, 2.0f, isActionKey = true),
-            KeySpec("空格", " ", KeyAction.SPACE, 5.0f),
-            KeySpec("↵", "\n", KeyAction.ENTER, 2.0f, isActionKey = true),
-        )
-        return listOf(r1, r2, r3, r4)
+    private fun letter(c: Char, r: LayoutRequest, hint: String?): KeySpec {
+        val up = r.shift != ShiftState.OFF && !r.chinese
+        val s = if (up) c.uppercaseChar().toString() else c.toString()
+        return KeySpec(label = s, output = s, hint = hint, longPress = hint)
     }
 
-    /**
-     * Computes visual drawRect and seamless hitRect (expanded by gap/2 to eliminate dead zones).
-     */
-    fun computeKeys(
-        rows: List<List<KeySpec>>,
-        totalWidthPx: Float,
-        totalHeightPx: Float,
-        density: Float,
-        prefs: KeyboardSizePrefs,
-    ): List<RenderedKey> {
-        val gap = prefs.keyGapDp * density
-        val sideMargin = prefs.sideMarginDp * density
-        val usableW = (totalWidthPx * prefs.widthPercent - sideMargin * 2f).coerceAtLeast(100f)
-        val offsetX = when (prefs.layoutMode) {
-            LayoutMode.ONE_HANDED_RIGHT -> totalWidthPx - usableW - sideMargin
-            LayoutMode.ONE_HANDED_LEFT -> sideMargin
-            else -> (totalWidthPx - usableW) / 2f
+    private fun qwerty(r: LayoutRequest): List<KeyRow> {
+        val rows = ArrayList<KeyRow>()
+        if (r.numberRow) rows.add(KeyRow(DIGITS.map { KeySpec(it.toString()) }))
+        rows.add(KeyRow(ROW1.mapIndexed { i, c -> letter(c, r, if (r.numberRow) null else DIGITS[i].toString()) }))
+        rows.add(KeyRow(
+            listOf(KeySpec("", action = KeyAction.SPACER, weight = 0.5f)) +
+                ROW2.map { letter(it, r, null) } +
+                listOf(KeySpec("", action = KeyAction.SPACER, weight = 0.5f))
+        ))
+        val shiftLabel = "⇧"
+        rows.add(KeyRow(
+            listOf(KeySpec(shiftLabel, action = KeyAction.SHIFT, weight = 1.5f, isActionKey = true)) +
+                ROW3.map { letter(it, r, null) } +
+                listOf(KeySpec("⌫", action = KeyAction.BACKSPACE, weight = 1.5f, isActionKey = true))
+        ))
+        val lang = KeySpec(if (r.chinese) "中" else "EN", action = KeyAction.MODE_LANG, weight = 1.2f, isActionKey = true)
+        val sym = KeySpec("?123", action = KeyAction.MODE_SYMBOLS, weight = 1.3f, isActionKey = true)
+        val enter = KeySpec(r.enterLabel, action = KeyAction.ENTER, weight = 1.7f, isActionKey = true)
+        val space = KeySpec(if (r.chinese) "栖语" else "space", action = KeyAction.SPACE, weight = 3.6f)
+        val last = when (r.field) {
+            FieldKind.EMAIL -> listOf(
+                sym, KeySpec("@", weight = 1f), space.copy(weight = 3f), KeySpec(".", weight = 1f),
+                KeySpec(".com", weight = 1.4f), enter,
+            )
+            FieldKind.URI -> listOf(
+                sym, KeySpec("/", weight = 1f), space.copy(weight = 3f), KeySpec(".", weight = 1f),
+                KeySpec(".com", weight = 1.4f), enter,
+            )
+            else -> if (r.chinese) listOf(
+                sym, lang,
+                if (r.composing) KeySpec("'", action = KeyAction.SEPARATOR, weight = 1f, longPress = null)
+                else KeySpec("，", action = KeyAction.PUNCT, weight = 1f, longPress = "、"),
+                space,
+                KeySpec("。", action = KeyAction.PUNCT, weight = 1f, longPress = "…"),
+                enter,
+            ) else listOf(
+                sym, lang,
+                KeySpec(",", action = KeyAction.PUNCT, weight = 1f, longPress = "!"),
+                space,
+                KeySpec(".", action = KeyAction.PUNCT, weight = 1f, longPress = "?"),
+                enter,
+            )
         }
-        val rowCount = rows.size.coerceAtLeast(1)
-        val rowHeight = (totalHeightPx - gap * (rowCount + 1)) / rowCount
-        val out = ArrayList<RenderedKey>(40)
+        rows.add(KeyRow(last))
+        return rows
+    }
 
-        rows.forEachIndexed { rIdx, row ->
-            val sumWeight = row.sumOf { it.weight.toDouble() }.toFloat()
-            val rowTop = gap + rIdx * (rowHeight + gap)
-            val totalRowGap = gap * (row.size - 1)
-            val unitW = (usableW - totalRowGap) / sumWeight
-            var cursorX = offsetX
+    private fun p(c: String, longPress: String? = null) = KeySpec(c, action = KeyAction.PUNCT, longPress = longPress)
 
-            row.forEach { spec ->
-                val kw = unitW * spec.weight
-                val drawRect = RectF(cursorX, rowTop, cursorX + kw, rowTop + rowHeight)
-                val hitRect = RectF(
-                    drawRect.left - gap / 2f,
-                    drawRect.top - gap / 2f,
-                    drawRect.right + gap / 2f,
-                    drawRect.bottom + gap / 2f
-                )
-                out.add(RenderedKey(spec, drawRect, hitRect))
-                cursorX += kw + gap
+    private fun symbols(r: LayoutRequest, second: Boolean): List<KeyRow> {
+        val rows = ArrayList<KeyRow>()
+        val enter = KeySpec(r.enterLabel, action = KeyAction.ENTER, weight = 1.7f, isActionKey = true)
+        val back = KeySpec("ABC", action = KeyAction.MODE_BACK, weight = 1.5f, isActionKey = true)
+        val del = KeySpec("⌫", action = KeyAction.BACKSPACE, weight = 1.5f, isActionKey = true)
+        val space = KeySpec(if (r.chinese) "栖语" else "space", action = KeyAction.SPACE, weight = 4.5f)
+        rows.add(KeyRow(DIGITS.map { KeySpec(it.toString()) }))
+        if (!second) {
+            val r2 = if (r.chinese) listOf("，", "。", "？", "！", "：", "；", "“", "”", "（", "）")
+            else listOf(",", ".", "?", "!", ":", ";", "\"", "'", "(", ")")
+            rows.add(KeyRow(r2.map { p(it) }))
+            val r3 = if (r.chinese) listOf("@", "#", "¥", "%", "&", "*", "~") else listOf("@", "#", "$", "%", "&", "*", "~")
+            rows.add(KeyRow(
+                listOf(KeySpec("#+=", action = KeyAction.MODE_SYMBOLS2, weight = 1.5f, isActionKey = true)) +
+                    r3.map { p(it) } + listOf(del)
+            ))
+        } else {
+            val r2 = if (r.chinese) listOf("《", "》", "「", "」", "【", "】", "—", "…", "·", "、")
+            else listOf("[", "]", "{", "}", "#", "%", "^", "*", "+", "=")
+            rows.add(KeyRow(r2.map { p(it) }))
+            val r3 = if (r.chinese) listOf("_", "\\", "|", "~", "<", ">", "€") else listOf("_", "\\", "|", "~", "<", ">", "€")
+            rows.add(KeyRow(
+                listOf(KeySpec("123", action = KeyAction.MODE_SYMBOLS, weight = 1.5f, isActionKey = true)) +
+                    r3.map { p(it) } + listOf(del)
+            ))
+        }
+        rows.add(KeyRow(listOf(back, p(if (r.chinese) "，" else ","), space, p(if (r.chinese) "。" else "."), enter)))
+        return rows
+    }
+
+    private fun numpad(r: LayoutRequest): List<KeyRow> {
+        fun d(c: String) = KeySpec(c)
+        val enter = KeySpec(r.enterLabel, action = KeyAction.ENTER, weight = 1f, isActionKey = true)
+        val del = KeySpec("⌫", action = KeyAction.BACKSPACE, isActionKey = true)
+        val phone = r.field == FieldKind.PHONE
+        return listOf(
+            KeyRow(listOf(d("1"), d("2"), d("3"), del)),
+            KeyRow(listOf(d("4"), d("5"), d("6"), KeySpec(if (phone) "+" else "-", action = KeyAction.PUNCT, isActionKey = true))),
+            KeyRow(listOf(d("7"), d("8"), d("9"), KeySpec(".", action = KeyAction.PUNCT, isActionKey = true))),
+            KeyRow(listOf(KeySpec(if (phone) "*" else ",", action = KeyAction.PUNCT, isActionKey = true), d("0"),
+                KeySpec(if (phone) "#" else "␣", output = if (phone) "#" else " ", action = if (phone) KeyAction.PUNCT else KeyAction.SPACE, isActionKey = true), enter)),
+        )
+    }
+
+    /** Lay the rows out inside a [width] × [height] box; keys carry their final pixel rects. */
+    fun compute(rows: List<KeyRow>, width: Float, height: Float, gap: Float, sidePad: Float, vertPad: Float): List<RenderedKey> {
+        if (rows.isEmpty()) return emptyList()
+        val out = ArrayList<RenderedKey>()
+        val rowH = (height - vertPad * 2) / rows.size
+        rows.forEachIndexed { ri, row ->
+            val total = row.keys.sumOf { it.weight.toDouble() }.toFloat()
+            val avail = width - sidePad * 2
+            var x = sidePad
+            val top = vertPad + ri * rowH
+            for (k in row.keys) {
+                val w = avail * (k.weight / total)
+                if (k.action != KeyAction.SPACER) {
+                    out.add(RenderedKey(k, RectF(x + gap / 2, top + gap / 2, x + w - gap / 2, top + rowH - gap / 2), ri))
+                }
+                x += w
             }
         }
         return out

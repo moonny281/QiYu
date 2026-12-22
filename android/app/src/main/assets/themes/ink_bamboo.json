@@ -1,0 +1,35 @@
+{
+  "id": "ink_bamboo",
+  "name": "栖语·墨竹",
+  "version": 2,
+  "is_dark": true,
+  "dynamic_color": false,
+  "palette": {
+    "keyboard_bg": "#0F1A16",
+    "candidate_bg": "#15231D",
+    "key_bg": "#1F332B",
+    "key_pressed_bg": "#2C463B",
+    "key_text": "#E3F0E8",
+    "key_hint_text": "#86A596",
+    "action_key_bg": "#182A23",
+    "enter_key_bg": "#4FB68B",
+    "enter_key_text": "#0B1511",
+    "key_shadow": "#070D0A",
+    "key_border": "#00000000",
+    "accent": "#4FB68B",
+    "popup_bg": "#E3F0E8",
+    "popup_text": "#1F332B",
+    "divider": "#25392F"
+  },
+  "metrics": {
+    "key_corner_radius_dp": 10,
+    "key_elevation_dp": 1.5,
+    "key_border_width_dp": 0,
+    "key_shadow_offset_y_dp": 1.5
+  },
+  "background_image": {
+    "asset_path": null,
+    "blur_radius": 0,
+    "overlay_alpha": 0.0
+  }
+}

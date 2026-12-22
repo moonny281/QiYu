@@ -1,0 +1,35 @@
+{
+  "id": "ocean",
+  "name": "栖语·海盐",
+  "version": 2,
+  "is_dark": false,
+  "dynamic_color": false,
+  "palette": {
+    "keyboard_bg": "#DCE8F2",
+    "candidate_bg": "#D0E0EE",
+    "key_bg": "#FFFFFF",
+    "key_pressed_bg": "#C4D8EA",
+    "key_text": "#14222F",
+    "key_hint_text": "#6B8196",
+    "action_key_bg": "#BBD0E4",
+    "enter_key_bg": "#2F7FC1",
+    "enter_key_text": "#FFFFFF",
+    "key_shadow": "#AEC3D6",
+    "key_border": "#00000000",
+    "accent": "#2F7FC1",
+    "popup_bg": "#14222F",
+    "popup_text": "#FFFFFF",
+    "divider": "#B7CADB"
+  },
+  "metrics": {
+    "key_corner_radius_dp": 10,
+    "key_elevation_dp": 1.5,
+    "key_border_width_dp": 0,
+    "key_shadow_offset_y_dp": 1.5
+  },
+  "background_image": {
+    "asset_path": null,
+    "blur_radius": 0,
+    "overlay_alpha": 0.0
+  }
+}

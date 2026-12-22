@@ -1,7 +1,7 @@
 {
   "id": "material_you",
   "name": "动态取色",
-  "version": 1,
+  "version": 2,
   "is_dark": false,
   "dynamic_color": true,
   "palette": {
@@ -15,13 +15,17 @@
     "enter_key_bg": "#5A5FA8",
     "enter_key_text": "#FFFFFF",
     "key_shadow": "#00000000",
-    "key_border": "#00000000"
+    "key_border": "#00000000",
+    "accent": "#5A5FA8",
+    "popup_bg": "#1B1B21",
+    "popup_text": "#FFFFFF",
+    "divider": "#CFCDD9"
   },
   "metrics": {
-    "key_corner_radius_dp": 10.0,
-    "key_elevation_dp": 0.0,
-    "key_border_width_dp": 0.0,
-    "key_shadow_offset_y_dp": 0.0
+    "key_corner_radius_dp": 10,
+    "key_elevation_dp": 0,
+    "key_border_width_dp": 0,
+    "key_shadow_offset_y_dp": 0
   },
   "background_image": {
     "asset_path": null,
