@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+- Fix: the keyboard stretched over the whole screen. The key-preview overlay claimed the full available height inside the wrap_content IME window.
+- Fix: crash while adjusting keyboard settings (wrong LayoutParams type on the live preview).
+
 ## 0.3.0
 **Engine**
 - New word-lattice + beam-Viterbi decoder (replaces greedy segmentation); calibrated against the real dictionary (15/15 reference sentences)

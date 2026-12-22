@@ -227,15 +227,15 @@ class SettingsActivity : Activity() {
             preview.setStyle(prefs.keyGapDp, prefs.fontScale)
             preview.setRows(LayoutCalculator.rows(LayoutRequest(PageKind.QWERTY, true, ShiftState.OFF, false, prefs.numberRow, "↵", FieldKind.TEXT)), ShiftState.OFF)
             val h = (if (prefs.numberRow) 1.17f else 1f) * prefs.heightScale * 232f
-            preview.layoutParams = LinearLayout.LayoutParams(-1, dp(h)).apply { setMargins(dp(8f), dp(4f), dp(8f), dp(4f)) }
+            preview.layoutParams = FrameLayout.LayoutParams(-1, dp(h)).apply { setMargins(dp(8f), dp(4f), dp(8f), dp(4f)) }
         }
         preview.hapticLevel = 0
-        refresh()
         add(FrameLayout(this).apply {
             background = rounded(themes.current().keyboardBg, 16f, this@SettingsActivity)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14f), 0, dp(14f), 0) }
-            addView(preview)
+            addView(preview, FrameLayout.LayoutParams(-1, dp(232f)))
         })
+        refresh()
         section("尺寸")
         card(
             SettingsUi.sliderRow(this, pal, "键盘高度", 0.75f, 1.3f, 0.05f, prefs.heightScale, { "${(it * 100).toInt()}%" }) { prefs.heightScale = it; refresh() },

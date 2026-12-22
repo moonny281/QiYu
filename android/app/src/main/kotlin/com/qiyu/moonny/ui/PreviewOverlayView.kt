@@ -32,6 +32,16 @@ class PreviewOverlayView(context: Context) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent?): Boolean = false
 
+    /**
+     * The IME window is wrap_content. A plain View would take the whole available height when measured
+     * AT_MOST and stretch the keyboard over the screen, so only fill the parent when told an exact size.
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec) else 0
+        val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(heightMeasureSpec) else 0
+        setMeasuredDimension(w, h)
+    }
+
     override fun onDraw(c: Canvas) {
         val s = label ?: return
         val t = theme ?: return
