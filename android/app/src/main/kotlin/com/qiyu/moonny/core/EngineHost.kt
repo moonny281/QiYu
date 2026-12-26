@@ -14,18 +14,19 @@ import java.io.File
  */
 object EngineHost {
     private var engine: QiyuRustEngine? = null
-    private var storeAttached = false
+    /** True when the current engine was created while the device was still locked (Direct Boot). */
+    private var createdLocked = false
 
     @Synchronized
     fun get(context: Context): QiyuRustEngine? {
         val app = context.applicationContext
         val unlocked = app.getSystemService(UserManager::class.java)?.isUserUnlocked ?: true
         val cur = engine
-        if (cur != null && (storeAttached || !unlocked)) return cur
-        // First start, or the device was unlocked after a Direct Boot start: (re)create with the habit store.
+        // Rebuild exactly once: when the device is unlocked after an engine was created in Direct Boot.
+        // Never rebuild merely because the habit store is unavailable: that would wipe the pre-edit on every key.
+        if (cur != null && !(createdLocked && unlocked)) return cur
         try { cur?.close() } catch (_: Throwable) {}
         engine = null
-        storeAttached = false
         return create(app, unlocked)
     }
 
@@ -48,7 +49,7 @@ object EngineHost {
             val e = QiyuRustEngine(dictDir.absolutePath, dbPath, dek)
             dek?.fill(0)
             e.setConfig(QiyuPrefs.get(app).toFfiConfig())
-            storeAttached = e.hasUserStore()
+            createdLocked = !unlocked
             engine = e
             e
         } catch (_: Throwable) {
@@ -60,6 +61,6 @@ object EngineHost {
     fun invalidate() {
         try { engine?.close() } catch (_: Throwable) {}
         engine = null
-        storeAttached = false
+        createdLocked = false
     }
 }

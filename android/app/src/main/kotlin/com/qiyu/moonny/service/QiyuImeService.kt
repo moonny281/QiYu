@@ -18,6 +18,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Toast
 import android.widget.inline.InlinePresentationSpec
 import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.v1.InlineSuggestionUi
@@ -87,6 +88,11 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     private var preeditText = ""
     private var engineFailed = false
 
+    // Caret tracking: an external caret move (user taps elsewhere) must drop the pre-edit, but spurious
+    // selection reports from the host app must not.
+    private var selStart = -1
+    private var composeAnchor = Int.MIN_VALUE
+
     private val themeListener: (CompiledTheme) -> Unit = { t -> applyTheme(t) }
 
     override fun onCreate() {
@@ -128,6 +134,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
         if (out == null) { composing = false; showIdle(); return }
         out.commitText?.let {
             bridge.commit(it)
+            selStart = -1; composeAnchor = Int.MIN_VALUE
             lastCommitLen = it.length
             autoSpacePending = !chinese && it.endsWith(" ")
             if (!chinese && shift == ShiftState.ONCE) { shift = ShiftState.OFF; rebuild() }
@@ -152,8 +159,10 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     private fun showIdle() {
         candidates = emptyList(); preeditText = ""
         val bar = topBar ?: return
-        if (field == FieldKind.PASSWORD) bar.showNotice("🔒 密码输入 · 不记录、不联想") else
-            if (userIncognito) bar.showNotice("无痕输入已开启 · 不记录词频") else bar.showToolbar()
+        // Password fields are always incognito and have no toggle; everywhere else the toolbar stays
+        // visible so incognito mode can be switched off again (the icon is highlighted while it is on).
+        if (field == FieldKind.PASSWORD) bar.showNotice("🔒 密码输入 · 不记录、不联想") else bar.showToolbar()
+        bar.setIncognito(userIncognito)
     }
 
     // ------------------------------------------------------------------ view creation
@@ -261,7 +270,16 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
         super.onStartInputView(info, restarting)
         bridge.ic = currentInputConnection
         bridge.info = info
-        field = bridge.fieldKind()
+        selStart = info.initialSelStart
+        composeAnchor = Int.MIN_VALUE
+        val newField = bridge.fieldKind()
+        if (restarting && newField == field) {
+            // Many apps call restartInput() after every key. Keep language, page, shift and any pre-edit.
+            rebuild()
+            if (!composing) { showIdle(); autoCaps() }
+            return
+        }
+        field = newField
         directInput = field != FieldKind.TEXT
         page = when (field) {
             FieldKind.NUMBER, FieldKind.PHONE -> PageKind.NUMPAD
@@ -292,7 +310,9 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        try { engine()?.resetComposition(); engine()?.flushHabits() } catch (_: Throwable) { }
+        try { engine()?.flushHabits() } catch (_: Throwable) { }
+        if (!finishingInput) return          // restartInput / keyboard hidden: keep the pre-edit
+        try { engine()?.resetComposition() } catch (_: Throwable) { }
         composing = false
         closePanel()
         bridge.ic = null
@@ -300,10 +320,14 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candStart: Int, candEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd)
-        // The app moved the cursor while we hold a pre-edit: drop the pre-edit instead of committing in the wrong place.
-        if (composing && newSelStart != oldSelStart) {
+        if (!composing) { selStart = newSelStart; composeAnchor = Int.MIN_VALUE; return }
+        // First report after the pre-edit started defines where the caret is supposed to stay.
+        if (composeAnchor == Int.MIN_VALUE) { composeAnchor = if (selStart >= 0) selStart else newSelStart; selStart = newSelStart; return }
+        // The caret really moved somewhere else (the user tapped into the text): drop the pre-edit.
+        if (newSelStart >= 0 && newSelStart != composeAnchor) {
             try { engine()?.resetComposition() } catch (_: Throwable) {}
             composing = false
+            composeAnchor = Int.MIN_VALUE
             showIdle()
             rebuildIfComposingChanged()
         }
@@ -342,7 +366,9 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
 
     private fun typeChar(text: String) {
         if (text.length == 1 && text[0].isLetter() && text[0].code < 128 && !directInput && page == PageKind.QWERTY) {
-            applyOutput(call { it.processKey(text[0].code.toUByte(), now()) })
+            val out = call { it.processKey(text[0].code.toUByte(), now()) }
+            // Engine unavailable: type the letter as-is instead of swallowing the key.
+            if (out == null) { bridge.commit(text); lastCommitLen = 1; composing = false; showIdle() } else applyOutput(out)
             return
         }
         commitPending()
@@ -487,6 +513,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
                 userIncognito = !userIncognito
                 try { engine()?.setIncognito(userIncognito || field == FieldKind.PASSWORD) } catch (_: Throwable) {}
                 topBar?.setIncognito(userIncognito); showIdle()
+                Toast.makeText(this, if (userIncognito) "无痕输入已开启：不记录、不联想" else "无痕输入已关闭", Toast.LENGTH_SHORT).show()
             }
             Tool.SETTINGS -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Tool.HIDE -> requestHideSelf(0)

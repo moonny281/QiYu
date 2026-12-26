@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+- Fix: pinyin could not be typed in full (only the latest letter was ever shown). Three causes, all fixed:
+  the engine was rebuilt on every key when the habit store was unavailable; the pre-edit was dropped on every
+  `restartInput()` and on spurious selection reports from host apps; and letters were swallowed when the engine failed to start.
+- Fix: incognito mode could not be switched off again. The toolbar now stays visible (icon highlighted) and the toggle shows a toast.
+
 ## 0.3.1
 - Fix: the keyboard stretched over the whole screen. The key-preview overlay claimed the full available height inside the wrap_content IME window.
 - Fix: crash while adjusting keyboard settings (wrong LayoutParams type on the live preview).
