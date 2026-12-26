@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+- TinyIME: on-device INT8 GRU + 820k-phrase dictionary, L1 memory / L2 rerank / L3 LoRA personalisation (full pinyin without fuzzy rules; other modes keep the previous engine)
+- Pinyin is shown above the candidate row instead of beside it
+- Tapping an open toolbar shortcut again returns to the keyboard
+- Chinese layout: Shift replaced by the word-separator key
+- CI output is named QiYu_<version>.apk
+
 ## 0.3.2
 - Fix: pinyin could not be typed in full (only the latest letter was ever shown). Three causes, all fixed:
   the engine was rebuilt on every key when the habit store was unavailable; the pre-edit was dropped on every

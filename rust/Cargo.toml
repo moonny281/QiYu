@@ -6,6 +6,7 @@ members = [
     "crates/ime-lm",
     "crates/ime-core",
     "crates/ime-ffi",
+    "crates/tinyime-core",
     "tools/dict-compiler",
     "tools/uniffi-bindgen",
 ]

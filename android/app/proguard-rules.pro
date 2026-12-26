@@ -8,3 +8,6 @@
 -dontwarn java.beans.**
 -dontwarn javax.swing.**
 -dontwarn com.sun.jna.**
+
+# TinyIME JNI symbols are looked up by name
+-keep class com.tinyime.sdk.TinyImeNative { *; }

@@ -402,6 +402,12 @@ class SettingsActivity : Activity() {
     // ------------------------------------------------------------------ privacy / about
     private fun privacyPage() {
         titleView.text = "隐私与安全"
+        card(SettingsUi.buttonRow(this, pal, "清空智能模型的个人数据", "删除个人记忆、排序偏好与微调权重", danger = true) {
+            bg {
+                val ok = com.tinyime.sdk.TinyImeEngine.init(applicationContext) && com.tinyime.sdk.TinyImeEngine.resetUserProfile()
+                runOnUiThread { toast(if (ok) "已清空" else "清空失败") }
+            }
+        })
         card(
             SettingsUi.infoRow(this, pal, "网络权限", "无"),
             SettingsUi.infoRow(this, pal, "个人词库", "ChaCha20-Poly1305 加密"),

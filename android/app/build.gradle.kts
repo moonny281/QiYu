@@ -27,7 +27,7 @@ android {
 
     androidResources {
         // Keep binary dictionaries uncompressed so extraction / mmap works reliably.
-        noCompress += listOf("imedict", "imelm")
+        noCompress += listOf("imedict", "imelm", "bin")
     }
 
     signingConfigs {
@@ -85,7 +85,7 @@ val cargoBuildLocal by tasks.registering(Exec::class) {
         "-t", "arm64-v8a",
         "--platform", "26",
         "-o", File(projectDir, "src/main/jniLibs").absolutePath,
-        "build", "--release", "-p", "ime-ffi"
+        "build", "--release", "-p", "ime-ffi", "-p", "tinyime_core"
     )
 }
 
@@ -94,9 +94,10 @@ val verifyNativeLibs by tasks.registering {
     dependsOn(cargoBuildLocal)
     doLast {
         val libs = File(projectDir, "src/main/jniLibs").walkTopDown().filter { it.name == "libime_ffi.so" }.toList()
-        if (libs.isEmpty()) {
+        val tiny = File(projectDir, "src/main/jniLibs").walkTopDown().any { it.name == "libtinyime_core.so" }
+        if (libs.isEmpty() || !tiny) {
             throw GradleException(
-                "libime_ffi.so not found. Install Rust + cargo-ndk (`cargo install cargo-ndk`, " +
+                "libime_ffi.so / libtinyime_core.so not found. Install Rust + cargo-ndk (`cargo install cargo-ndk`, " +
                     "`rustup target add aarch64-linux-android`) and rebuild, or run rust/build_native.sh, " +
                     "or copy the .so files from a CI artifact into app/src/main/jniLibs/<abi>/."
             )

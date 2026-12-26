@@ -30,9 +30,11 @@ object LayoutCalculator {
                 ROW2.map { letter(it, r, null) } +
                 listOf(KeySpec("", action = KeyAction.SPACER, weight = 0.5f))
         ))
-        val shiftLabel = "⇧"
+        // 中文拼音没有大写输入：同一位置放分词键
+        val shiftKey = if (r.chinese) KeySpec("分词", action = KeyAction.SEPARATOR, weight = 1.5f, isActionKey = true)
+        else KeySpec("⇧", action = KeyAction.SHIFT, weight = 1.5f, isActionKey = true)
         rows.add(KeyRow(
-            listOf(KeySpec(shiftLabel, action = KeyAction.SHIFT, weight = 1.5f, isActionKey = true)) +
+            listOf(shiftKey) +
                 ROW3.map { letter(it, r, null) } +
                 listOf(KeySpec("⌫", action = KeyAction.BACKSPACE, weight = 1.5f, isActionKey = true))
         ))
@@ -51,8 +53,7 @@ object LayoutCalculator {
             )
             else -> if (r.chinese) listOf(
                 sym, lang,
-                if (r.composing) KeySpec("'", action = KeyAction.SEPARATOR, weight = 1f, longPress = null)
-                else KeySpec("，", action = KeyAction.PUNCT, weight = 1f, longPress = "、"),
+                KeySpec("，", action = KeyAction.PUNCT, weight = 1f, longPress = "、"),
                 space,
                 KeySpec("。", action = KeyAction.PUNCT, weight = 1f, longPress = "…"),
                 enter,

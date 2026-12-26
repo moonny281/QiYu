@@ -22,6 +22,11 @@ import android.widget.Toast
 import android.widget.inline.InlinePresentationSpec
 import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.v1.InlineSuggestionUi
+import android.text.InputType
+import com.tinyime.sdk.PredictionResult
+import com.tinyime.sdk.TinyImeEngine
+import com.tinyime.sdk.TinyImeFinetuneJob
+import java.util.concurrent.Executors
 import com.qiyu.moonny.R
 import com.qiyu.moonny.core.EngineHost
 import com.qiyu.moonny.core.QiyuPrefs
@@ -93,6 +98,18 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     private var selStart = -1
     private var composeAnchor = Int.MIN_VALUE
 
+    // ---- TinyIME：中文全拼时接管组字；英文、双拼、模糊音仍走原引擎
+    private val tinyExec = Executors.newSingleThreadExecutor()
+    private val tinyRaw = StringBuilder()
+    private var tinyResult = PredictionResult(emptyList(), "[]")
+    private var tinyFor = ""          // 生成 tinyResult 的拼音
+    private var tinyContext = ""
+    private var tinyGen = 0
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val pickedPy = StringBuilder()   // 本次组字中逐词点选的部分
+    private val pickedText = StringBuilder()
+    private var tinyPicks = 0
+
     private val themeListener: (CompiledTheme) -> Unit = { t -> applyTheme(t) }
 
     override fun onCreate() {
@@ -102,11 +119,16 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
         clipboard = ClipboardStore(this)
         phrases = PhraseStore(this)
         themes.addListener(themeListener)
+        tinyExec.execute {
+            try { TinyImeEngine.init(applicationContext) } catch (t: Throwable) { android.util.Log.e("QiYu", "TinyIME init failed", t) }
+        }
+        TinyImeFinetuneJob.schedule(applicationContext)
     }
 
     override fun onDestroy() {
         themes.removeListener(themeListener)
         clipboard.stop()
+        tinyExec.shutdown()
         try { engine()?.flushHabits() } catch (_: Throwable) {}
         super.onDestroy()
     }
@@ -176,7 +198,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
         val host = FrameLayout(this).apply { visibility = View.GONE; isClickable = true }
         cont.addView(kb, FrameLayout.LayoutParams(-1, -1))
         cont.addView(host, FrameLayout.LayoutParams(-1, -1))
-        col.addView(bar, LinearLayout.LayoutParams(-1, (46 * d).toInt()))
+        col.addView(bar, LinearLayout.LayoutParams(-1, (62 * d).toInt()))
         col.addView(cont, LinearLayout.LayoutParams(-1, keyboardHeightPx()))
         col.addView(View(this), LinearLayout.LayoutParams(-1, (6 * d).toInt()))
         r.addView(col, FrameLayout.LayoutParams(-1, -2))
@@ -269,6 +291,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         bridge.ic = currentInputConnection
+        tinyExec.execute { try { TinyImeEngine.init(applicationContext) } catch (_: Throwable) {} }   // 解锁前失败时在此重试
         bridge.info = info
         selStart = info.initialSelStart
         composeAnchor = Int.MIN_VALUE
@@ -287,6 +310,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
         }
         chinese = prefs.startInChinese && !directInput
         shift = ShiftState.OFF
+        tinyClear()
         composing = false; lastCommitLen = 0; autoSpacePending = false
         val sensitive = field == FieldKind.PASSWORD
         if (prefs.secureFlag && sensitive) window.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -313,6 +337,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
         try { engine()?.flushHabits() } catch (_: Throwable) { }
         if (!finishingInput) return          // restartInput / keyboard hidden: keep the pre-edit
         try { engine()?.resetComposition() } catch (_: Throwable) { }
+        tinyClear()
         composing = false
         closePanel()
         bridge.ic = null
@@ -326,6 +351,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
         // The caret really moved somewhere else (the user tapped into the text): drop the pre-edit.
         if (newSelStart >= 0 && newSelStart != composeAnchor) {
             try { engine()?.resetComposition() } catch (_: Throwable) {}
+            tinyClear()
             composing = false
             composeAnchor = Int.MIN_VALUE
             showIdle()
@@ -344,7 +370,9 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     override fun onKey(spec: KeySpec) {
         when (spec.action) {
             KeyAction.CHAR -> typeChar(spec.output)
-            KeyAction.SEPARATOR -> applyOutput(call { it.processKey('\''.code.toUByte(), now()) })
+            KeyAction.SEPARATOR -> if (tinyRaw.isNotEmpty()) {
+                if (!tinyRaw.endsWith('\'')) { tinyRaw.append('\''); tinyRefresh() }
+            } else if (composing) applyOutput(call { it.processKey('\''.code.toUByte(), now()) })
             KeyAction.PUNCT -> typePunct(spec.output)
             KeyAction.SPACE -> typeSpace()
             KeyAction.ENTER -> typeEnter()
@@ -360,12 +388,17 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
 
     private fun commitPending() {
         if (!composing) return
+        if (tinyRaw.isNotEmpty()) { tinyPick(0); if (tinyRaw.isNotEmpty()) tinyCommitRaw(); return }
         applyOutput(call { if (chinese) it.selectCandidate(0u, now()) else it.commitRaw() })
         composing = false
     }
 
     private fun typeChar(text: String) {
         if (text.length == 1 && text[0].isLetter() && text[0].code < 128 && !directInput && page == PageKind.QWERTY) {
+            if (tinyRaw.isNotEmpty() || (!composing && tinyUsable())) {
+                if (tinyRaw.length < 60) { tinyRaw.append(text.lowercase()); tinyRefresh() }
+                return
+            }
             val out = call { it.processKey(text[0].code.toUByte(), now()) }
             // Engine unavailable: type the letter as-is instead of swallowing the key.
             if (out == null) { bridge.commit(text); lastCommitLen = 1; composing = false; showIdle() } else applyOutput(out)
@@ -392,6 +425,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     }
 
     private fun typeSpace() {
+        if (tinyRaw.isNotEmpty()) { tinyPick(0); return }
         if (composing) { applyOutput(call { it.commitSpace(now()) }); return }
         val t = System.currentTimeMillis()
         if (!chinese && prefs.doubleSpacePeriod && t - lastSpaceAt < 450) {
@@ -409,6 +443,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     }
 
     private fun typeEnter() {
+        if (tinyRaw.isNotEmpty()) { tinyCommitRaw(); return }
         if (composing) { applyOutput(call { it.commitRaw() }); return }
         bridge.sendEnter()
         lastCommitLen = 0
@@ -417,6 +452,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     }
 
     private fun deleteBackward(undo: Boolean = false) {
+        if (tinyRaw.isNotEmpty()) { tinyBackspace(); return }
         if (composing) { applyOutput(call { it.backspace(now()) }); return }
         if (undo && lastCommitLen > 1) { bridge.deleteBefore(lastCommitLen); lastCommitLen = 0 } else {
             val ic = bridge.ic
@@ -468,7 +504,7 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     }
 
     override fun onBackspaceRepeat() {
-        if (composing) applyOutput(call { it.backspace(now()) }) else {
+        if (tinyRaw.isNotEmpty()) tinyBackspace() else if (composing) applyOutput(call { it.backspace(now()) }) else {
             bridge.sendKey(KeyEvent.KEYCODE_DEL); lastCommitLen = 0
         }
     }
@@ -489,14 +525,20 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     // ------------------------------------------------------------------ candidate bar
     override fun onCandidate(index: Int) {
         if (panel == Panel.CANDIDATES) closePanel()
-        applyOutput(call { it.selectCandidate(index.toUInt(), now()) })
+        if (tinyRaw.isNotEmpty()) tinyPick(index) else applyOutput(call { it.selectCandidate(index.toUInt(), now()) })
     }
 
     override fun onCandidatePin(index: Int, pinned: Boolean) {
+        if (tinyRaw.isNotEmpty()) return
         applyOutput(call { it.pinCandidate(index.toUInt(), pinned, now()) })
     }
 
     override fun onCandidateBlock(index: Int) {
+        if (tinyRaw.isNotEmpty()) {
+            val word = tinyResult.candidates.getOrNull(index)?.text ?: return
+            tinyExec.execute { TinyImeEngine.demoteOrBanWord(word) }
+            tinyRefresh(); return
+        }
         applyOutput(call { it.deleteCandidate(index.toUInt(), now()) })
     }
 
@@ -505,6 +547,14 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
     }
 
     override fun onTool(tool: Tool) {
+        val target = when (tool) {
+            Tool.CLIPBOARD -> Panel.CLIPBOARD
+            Tool.EMOJI -> Panel.EMOJI
+            Tool.PHRASE -> Panel.PHRASES
+            else -> null
+        }
+        // 再点一次同一个快捷键：回到键盘
+        if (target != null && panel == target) { closePanel(); return }
         when (tool) {
             Tool.CLIPBOARD -> openPanel(Panel.CLIPBOARD)
             Tool.EMOJI -> openPanel(Panel.EMOJI)
@@ -547,18 +597,122 @@ class QiyuImeService : InputMethodService(), KeyboardListener, TopBarListener {
         panel = p
         host.visibility = View.VISIBLE
         topBar?.setExpanded(p == Panel.CANDIDATES)
+        topBar?.setActiveTool(when (p) {
+            Panel.CLIPBOARD -> Tool.CLIPBOARD; Panel.EMOJI -> Tool.EMOJI; Panel.PHRASES -> Tool.PHRASE; else -> null
+        })
     }
 
     private fun closePanel() {
         panel = Panel.NONE
         panelHost?.visibility = View.GONE
         topBar?.setExpanded(false)
+        topBar?.setActiveTool(null)
     }
 
     private fun pushRecentEmoji(e: String) {
         val list = prefs.recentEmoji.toMutableList()
         list.remove(e); list.add(0, e)
         prefs.recentEmoji = list
+    }
+
+    // ------------------------------------------------------------------ TinyIME composition
+    private fun tinyUsable() = chinese && TinyImeEngine.ready && prefs.scheme == "full" && !prefs.run {
+        fuzzyZZh || fuzzyCCh || fuzzySSh || fuzzyNL || fuzzyFH || fuzzyInIng || fuzzyEnEng || fuzzyAnAng
+    }
+
+    private fun scene(): Int {
+        val p = currentInputEditorInfo?.packageName ?: return TinyImeEngine.SCENE_GENERAL
+        return when {
+            listOf("tencent.mm", "mobileqq", "telegram").any { it in p } -> TinyImeEngine.SCENE_CHAT
+            listOf("docs", "feishu", "lark", "dingtalk").any { it in p } -> TinyImeEngine.SCENE_WORK
+            else -> TinyImeEngine.SCENE_GENERAL
+        }
+    }
+
+    private fun tinyRefresh() {
+        val py = tinyRaw.toString()
+        if (py.none { it.isLetter() }) { tinyClear(); composing = false; showIdle(); rebuildIfComposingChanged(); return }
+        composing = true
+        tinyContext = bridge.textBefore(32)
+        val ctx = tinyContext
+        val sc = scene()
+        val gen = ++tinyGen
+        tinyShow()
+        tinyExec.execute {
+            val res = TinyImeEngine.predict(ctx, py, sc)
+            mainHandler.post {
+                if (gen != tinyGen) return@post
+                tinyResult = res; tinyFor = py
+                tinyShow()
+            }
+        }
+        rebuildIfComposingChanged()
+    }
+
+    private fun tinyShow() {
+        candidates = tinyResult.candidates.mapIndexed { i, c -> FfiCandidate(i.toUInt(), c.text, "", c.source == "个人记忆", false) }
+        preeditText = tinyRaw.toString()
+        topBar?.canPin = false
+        topBar?.showCandidates(preeditText, candidates)
+        if (panel == Panel.CANDIDATES) candPanel?.bind(candidates, themes.current())
+    }
+
+    private fun tinyPick(index: Int) {
+        val py = tinyRaw.toString()
+        // 打字快于预测时，先同步算出当前拼音的结果
+        if (tinyFor != py) {
+            val ctx = tinyContext
+            val sc = scene()
+            tinyResult = tinyExec.submit<PredictionResult> { TinyImeEngine.predict(ctx, py, sc) }.get()
+            tinyFor = py
+        }
+        val result = tinyResult
+        val cand = result.candidates.getOrNull(index) ?: return tinyCommitRaw()
+        val info = currentInputEditorInfo
+        val context = bridge.textBefore(32)
+        val noLearn = userIncognito || !prefs.learn || TinyImeEngine.isSensitiveInput(info) ||
+            (info != null && info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) ||
+            (info != null && info.inputType and InputType.TYPE_MASK_CLASS == 0)
+        bridge.commit(cand.text)
+        selStart = -1; composeAnchor = Int.MIN_VALUE
+        lastCommitLen = cand.text.length
+        val used = cand.consumeChars.coerceIn(1, py.length)
+        if (!noLearn) {
+            tinyExec.execute { TinyImeEngine.onCandidateCommitted(context, py, index, result, info) }
+            pickedPy.append(py.substring(0, used)); pickedText.append(cand.text); tinyPicks++
+        }
+        tinyRaw.delete(0, used)
+        if (tinyRaw.isNotEmpty()) { tinyRefresh(); return }
+        // 多次点选拼出的新词整体学习，下次一步到位
+        if (tinyPicks > 1 && pickedText.length <= 8) {
+            val p = pickedPy.toString()
+            val w = pickedText.toString()
+            tinyExec.execute { TinyImeEngine.learnPhrase(p, w) }
+        }
+        tinyClear(); composing = false
+        if (panel == Panel.CANDIDATES) closePanel()
+        showIdle(); rebuildIfComposingChanged()
+    }
+
+    private fun tinyCommitRaw() {
+        val s = tinyRaw.toString().replace("'", "")
+        bridge.commit(s); lastCommitLen = s.length
+        tinyClear(); composing = false
+        if (panel == Panel.CANDIDATES) closePanel()
+        showIdle(); rebuildIfComposingChanged()
+    }
+
+    private fun tinyBackspace() {
+        tinyRaw.deleteCharAt(tinyRaw.length - 1)
+        tinyRefresh()
+        if (tinyRaw.isEmpty() && panel == Panel.CANDIDATES) closePanel()
+    }
+
+    private fun tinyClear() {
+        tinyGen++
+        tinyRaw.clear(); pickedPy.clear(); pickedText.clear(); tinyPicks = 0
+        tinyResult = PredictionResult(emptyList(), "[]"); tinyFor = ""
+        topBar?.canPin = true
     }
 
     // ------------------------------------------------------------------ autofill inline suggestions

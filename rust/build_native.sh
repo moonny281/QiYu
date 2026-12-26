@@ -11,5 +11,5 @@ ABIS=("$@")
 [ ${#ABIS[@]} -eq 0 ] && ABIS=(arm64-v8a)
 ARGS=()
 for a in "${ABIS[@]}"; do ARGS+=(-t "$a"); done
-cargo ndk "${ARGS[@]}" --platform 26 -o "$OUT" build --release -p ime-ffi
+cargo ndk "${ARGS[@]}" --platform 26 -o "$OUT" build --release -p ime-ffi -p tinyime_core
 ls -lh "$OUT"/*/libime_ffi.so

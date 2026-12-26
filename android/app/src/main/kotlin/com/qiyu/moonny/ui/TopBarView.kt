@@ -36,10 +36,12 @@ class TopBarView(context: Context) : FrameLayout(context) {
     private val toolbar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val toolButtons = HashMap<Tool, ImageView>()
 
-    private val composing = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = GONE }
+    private val composing = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = GONE }
+    private val candidateRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    var canPin = true
     private val preedit = TextView(context).apply {
-        setSingleLine(); ellipsize = TextUtils.TruncateAt.START; textSize = 14f; typeface = Typeface.MONOSPACE
-        setPadding((12 * d).toInt(), 0, (8 * d).toInt(), 0); gravity = Gravity.CENTER_VERTICAL
+        setSingleLine(); ellipsize = TextUtils.TruncateAt.START; textSize = 12f; typeface = Typeface.MONOSPACE
+        setPadding((12 * d).toInt(), (2 * d).toInt(), (12 * d).toInt(), 0); gravity = Gravity.CENTER_VERTICAL
     }
     private val scroller = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER }
     private val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -69,9 +71,10 @@ class TopBarView(context: Context) : FrameLayout(context) {
         addView(toolbar, LayoutParams(-1, -1))
 
         scroller.addView(strip, ViewGroup.LayoutParams(-2, -1))
-        composing.addView(preedit, LinearLayout.LayoutParams(-2, -1))
-        composing.addView(scroller, LinearLayout.LayoutParams(0, -1, 1f))
-        composing.addView(expand, LinearLayout.LayoutParams((44 * d).toInt(), -1))
+        composing.addView(preedit, LinearLayout.LayoutParams(-1, (18 * d).toInt()))
+        candidateRow.addView(scroller, LinearLayout.LayoutParams(0, -1, 1f))
+        candidateRow.addView(expand, LinearLayout.LayoutParams((44 * d).toInt(), -1))
+        composing.addView(candidateRow, LinearLayout.LayoutParams(-1, 0, 1f))
         expand.setOnClickListener { listener?.onExpandToggle() }
         addView(composing, LayoutParams(-1, -1))
 
@@ -92,6 +95,14 @@ class TopBarView(context: Context) : FrameLayout(context) {
     private fun Int.opaque() = this or (0xFF shl 24)
 
     fun setCandidateFont(scale: Float) { candidateFont = scale }
+
+    /** 高亮当前已打开面板对应的快捷键 */
+    fun setActiveTool(active: Tool?) {
+        val t = theme ?: return
+        for (tool in listOf(Tool.CLIPBOARD, Tool.EMOJI, Tool.PHRASE)) {
+            toolButtons[tool]?.setColorFilter(if (tool == active) t.accent else t.keyHintText.opaque())
+        }
+    }
 
     fun setIncognito(on: Boolean) {
         val t = theme ?: return
@@ -125,7 +136,7 @@ class TopBarView(context: Context) : FrameLayout(context) {
         toolbar.visibility = GONE; notice.visibility = GONE; inlineScroll.visibility = GONE
         composing.visibility = VISIBLE
         preedit.text = pre
-        preedit.visibility = if (pre.isEmpty()) GONE else VISIBLE
+        preedit.visibility = if (pre.isEmpty()) GONE else VISIBLE   // 英文时候选占满整栏
         preedit.setTextColor(t.keyHintText)
         strip.removeAllViews()
         setExpanded(expanded)
@@ -153,8 +164,8 @@ class TopBarView(context: Context) : FrameLayout(context) {
 
     private fun showMenu(anchor: View, index: Int, c: FfiCandidate) {
         val m = PopupMenu(context, anchor)
-        m.menu.add(0, 1, 0, if (c.isPinned) "取消置顶" else "置顶「${c.text}」")
-        m.menu.add(0, 2, 1, "不再显示此词")
+        if (canPin) m.menu.add(0, 1, 0, if (c.isPinned) "取消置顶" else "置顶「${c.text}」")
+        m.menu.add(0, 2, 1, if (canPin) "不再显示此词" else "忘记此词")
         m.setOnMenuItemClickListener {
             if (it.itemId == 1) listener?.onCandidatePin(index, !c.isPinned) else listener?.onCandidateBlock(index)
             true

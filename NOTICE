@@ -10,3 +10,5 @@ English lexicon (rust/crates/ime-lm/data/en_words.txt)
     The list was reordered by SCOWL size tier; no word-frequency data from other corpora is used.
 
 Wallpapers (android/app/src/main/assets/backgrounds) and icons – original work of this project, CC0.
+
+assets/tinyime/cn_phrase_dict.bin is derived from the rime-ice (雾凇拼音) dictionary, licensed GPL-3.0.
